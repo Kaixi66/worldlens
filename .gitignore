@@ -1,0 +1,17 @@
+# Environments and caches
+.venv/
+.cache/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Local data, weights, outputs (see scripts/env/env.sh)
+/data/
+/checkpoints/
+/runs/
+/third_party/
+*.pt
+*.pth
+*.ckpt
+*.log
+*.pid
