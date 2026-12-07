@@ -61,7 +61,7 @@ WorldLens/
 │   └── tests/                   unit tests
 └── pi05/                        openpi + WorldLens (JAX)
     ├── src/openpi/worldlens/    WorldLens in JAX, pi0.5 model, data loading
-    ├── src/openpi/training/config.py   configs pi05_robotwin50 / pi05_robotwin50_worldlens (and *_lora)
+    ├── src/openpi/training/config.py   Full SFT configs pi05_robotwin50 / pi05_robotwin50_worldlens
     ├── scripts/train_worldlens_jax.py  training entry point
     ├── robotwin_client/         pi0.5 client for the evaluation bridge
     └── assets/robotwin/robotwin50_clean/norm_stats.json   pi0.5 normalization stats (precomputed)
@@ -329,10 +329,10 @@ MODE=worldlens VERSION=v720 bash scripts/robotwin/lila/train/train.sh           
   - `<step>/`: latest full training state for resuming (only the latest is kept);
   - `eval/<step>/`: inference weights of every save (10k, 20k and the last step), used by evaluation;
   - run logs: `$WORLDLENS_RUNS/pi05/logs/`.
-- **Resuming**: add `RESUME=true` for a run with the same recipe and experiment name. Do not resume an old
-  batch-64/20k run into the new recipe; use the old recipe explicitly for those checkpoints.
+- **Resuming**: add `RESUME=true` for a run with the same recipe and experiment name. Older training recipes
+  are no longer supported by this launcher; do not resume their checkpoints into the fixed Full SFT recipe.
 - WorldLens hyperparameters: append e.g. `--lambda-worldlens 0.005`, `--anchors-per-batch 16`, `--worldlens-lr-scale 1`.
-- Official LoRA recipe (batch 32, 30k steps): `LORA=true` (also pass `LORA=true` to the evaluation).
+- Both modes use the same fixed Full SFT recipe: global batch 32, 30k steps. The training entry point rejects other batch sizes or step counts.
 
 ### 4.3 Slurm
 
@@ -431,8 +431,7 @@ except for the data fields (`task_set: 50` and paths). `robotwin50_baseline.yaml
 | Checkpoints | every 10k steps and the last step |
 | Parallelism | FSDP group 2 by default (1 for single-GPU launcher); override `FSDP_DEVICES` for hardware |
 
-The optional `*_lora` configs follow the official `pi05_base_aloha_lora`: gemma_2b_lora + gemma_300m_lora,
-batch 32, 30k steps.
+Only the two Full SFT configs above are supported for RoboTwin pi0.5.
 
 ### 6.4 Environment variables
 
@@ -460,7 +459,7 @@ or four 40/48 GB GPUs with `FSDP_DEVICES=4`. If other processes share the GPUs, 
 
 **pi0.5 is slow**: check with `nvidia-smi topo -m` that the GPUs are on the same NUMA node or connected by NVLink.
 With low inter-GPU bandwidth, FSDP becomes communication-bound. On RTX 6000 Ada, 4 GPUs across NUMA nodes were
-about 2× slower than 4 GPUs on one node (LoRA recipe: 10.5 vs 4.8 s/step).
+about 2× slower than 4 GPUs on one node in a historical test (10.5 vs 4.8 s/step; not a Full SFT benchmark).
 
 **The first step is very slow**: JAX is compiling; a few minutes is normal. Compiled programs are cached in
 `~/.cache/jax` (change with `JAX_COMPILATION_CACHE_DIR`).
@@ -470,7 +469,7 @@ and crashed when the session closed. The evaluation scripts already `unset DISPL
 `eval_vla_bridge.py` by hand.
 
 **Evaluation reports `server died`**: see `<OUT_DIR>/logs/server_<i>.log`. A common cause is a config/checkpoint
-mismatch, e.g. LoRA-trained weights need `LORA=true`.
+mismatch, e.g. loading a checkpoint from the other mode or a historical training recipe.
 
 **LiLa training reports `Missing: .../taskcond/meta.json`**: section 3.2 has not been run yet.
 

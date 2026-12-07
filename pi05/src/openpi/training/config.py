@@ -803,46 +803,6 @@ _CONFIGS = [
              _pi0_worldlens.CheckpointWeightLoaderWithWorldLens),
         )
     ],
-    # LoRA variants = RoboTwin's official `pi05_base_aloha_lora`: gemma_2b_lora + gemma_300m_lora with openpi's LoRA
-    # freeze filter (WorldLens modules under `worldlens/` stay trainable), batch 32, 30k steps, EMA 0.99,
-    # pure data parallel. Optional; the default recipe is the full fine-tuning above.
-    *[
-        TrainConfig(
-            name=_name,
-            model=_model_cfg,
-            freeze_filter=pi0_config.Pi0Config(
-                pi05=True, paligemma_variant="gemma_2b_lora", action_expert_variant="gemma_300m_lora"
-            ).get_freeze_filter(),
-            data=LeRobotAlohaDataConfig(
-                repo_id="robotwin50_clean",
-                adapt_to_pi=False,
-                repack_transforms=_transforms.Group(),
-                assets=AssetsConfig(
-                    assets_dir=os.environ.get("PI05_ROBOTWIN_ASSETS", str(pathlib.Path(__file__).resolve().parents[3] / "assets/robotwin")),
-                    asset_id="robotwin50_clean",
-                ),
-            ),
-            weight_loader=_loader_cls(os.environ.get("PI05_BASE_PARAMS", "gs://openpi-assets/checkpoints/pi05_base/params")),
-            num_train_steps=30_000,
-            batch_size=32,
-            save_interval=10_000,
-            keep_period=None,
-            log_interval=100,
-            fsdp_devices=1,
-            num_workers=12,
-            checkpoint_base_dir=os.environ.get("WORLDLENS_PI05_CKPT_DIR", "./checkpoints"),
-            wandb_enabled=os.environ.get("WANDB_ENABLED", "0") == "1",
-        )
-        for _name, _model_cfg, _loader_cls in (
-            ("pi05_robotwin50_lora",
-             pi0_config.Pi0Config(pi05=True, paligemma_variant="gemma_2b_lora", action_expert_variant="gemma_300m_lora"),
-             weight_loaders.CheckpointWeightLoader),
-            ("pi05_robotwin50_worldlens_lora",
-             _pi0_worldlens.Pi0WorldLensConfig(pi05=True, paligemma_variant="gemma_2b_lora",
-                                               action_expert_variant="gemma_300m_lora"),
-             _pi0_worldlens.CheckpointWeightLoaderWithWorldLens),
-        )
-    ],
     # Fine-tuning Aloha configs.
     #
     # This is a test config that is used to illustate how train on a custom LeRobot dataset.

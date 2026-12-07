@@ -6,7 +6,7 @@
 #   MODE=baseline  GPUS=2,3 bash scripts/robotwin/pi05/train/train.sh
 #
 # 选项：BACKGROUND=true  RESUME=true  SMOKE=true（20 步测试，不保存）  FSDP_DEVICES=4（显存 < 80GB 时）
-#       LORA=true（官方 LoRA 配方）  EXP_NAME=worldlens_v1_bs32_30k  --dry-run
+#       EXP_NAME=worldlens_v1_bs32_30k  --dry-run
 #       其余参数传给 train_worldlens_jax.py，如 --lambda-worldlens 0.005
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../.." && pwd)"
@@ -25,10 +25,9 @@ GPUS="${GPUS:-0,1}"
 DEFAULT_FSDP=2
 [[ "${GPUS}" == *,* ]] || DEFAULT_FSDP=1
 export FSDP_DEVICES="${FSDP_DEVICES:-${DEFAULT_FSDP}}"
-# Separate new full-FT runs from existing 64/20k checkpoints; retain LoRA run naming.
-DEFAULT_EXP_NAME="${MODE}_v1_bs32_30k"
-[[ "${LORA:-false}" != true ]] || DEFAULT_EXP_NAME="${MODE}_v1"
-EXP_NAME="${EXP_NAME:-${DEFAULT_EXP_NAME}}"
+# Separate the fixed Full SFT recipe from older checkpoints.
+EXP_NAME="${EXP_NAME:-${MODE}_v1_bs32_30k}"
+[[ "${LORA:-false}" != true ]] || { echo "LoRA is no longer supported for RoboTwin pi0.5; use Full SFT." >&2; exit 2; }
 DRY_RUN=false; extra=()
 for a in "$@"; do [[ "$a" == --dry-run ]] && DRY_RUN=true || extra+=("$a"); done
 
@@ -37,11 +36,9 @@ case "${MODE}" in
   baseline)  CONFIG=pi05_robotwin50 ;;
   *) echo "MODE must be worldlens or baseline" >&2; exit 2 ;;
 esac
-[[ "${LORA:-false}" == true ]] && CONFIG="${CONFIG}_lora"
 
 args=(--config "${CONFIG}" --exp-name "${EXP_NAME}" --data-dir "${DATA}/robotwin50" --task-set 50 --data-mode clean
-      --num-workers "${NUM_WORKERS:-12}")
-[[ "${LORA:-false}" == true ]] || args+=(--fsdp-devices "${FSDP_DEVICES}")
+      --num-workers "${NUM_WORKERS:-12}" --fsdp-devices "${FSDP_DEVICES}")
 [[ "${RESUME:-false}" == true ]] && args+=(--resume)
 [[ "${SMOKE:-false}" == true ]] && args+=(--max-steps-this-run 20 --log-interval 1 --overwrite --no-keep-eval-params --save-interval 1000000)
 CMD=("${PY}" scripts/train_worldlens_jax.py "${args[@]}" "${extra[@]}")

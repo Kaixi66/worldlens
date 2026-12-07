@@ -186,9 +186,15 @@ def worldlens_train_step(config, dino_cfg, rng, state: training_utils.TrainState
 def main(args: Args):
     official.init_logging()
     logging.info(f"Running on: {platform.node()} devices={jax.devices()}")
+    if args.config not in ("pi05_robotwin50", "pi05_robotwin50_worldlens"):
+        raise ValueError("RoboTwin pi0.5 supports only the baseline and WorldLens Full SFT configs.")
+    if args.batch_size not in (None, 32) or args.num_train_steps not in (None, 30_000):
+        raise ValueError("RoboTwin pi0.5 Full SFT uses global batch size 32 and 30,000 training steps.")
     cfg = _config.get_config(args.config)
+    if cfg.batch_size != 32 or cfg.num_train_steps != 30_000:
+        raise ValueError("Unexpected RoboTwin pi0.5 recipe: expected global batch 32 and 30,000 steps.")
     rep = {"exp_name": args.exp_name, "resume": args.resume, "overwrite": args.overwrite}
-    for k in ("batch_size", "num_train_steps", "save_interval", "log_interval", "fsdp_devices", "seed"):
+    for k in ("save_interval", "log_interval", "fsdp_devices", "seed"):
         if getattr(args, k) is not None:
             rep[k] = getattr(args, k)
     cfg = dataclasses.replace(cfg, **rep)

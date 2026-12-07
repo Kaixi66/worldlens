@@ -107,8 +107,8 @@ V7.17–V7.20 的配置都在 `lila/configs/robotwin_worldlens_v71{7,8,9}.yaml` 
 - 两个 backbone 统一到一个仓库：`lila/`（LiLa-WAM，PyTorch）和 `pi05/`（openpi pi0.5，JAX），默认都是 V7.12。
 - 扩到 RoboTwin 2.0 全部 50 个任务：
   - LiLa：50 任务联合训练，clean + randomized 两种数据都用：每任务 50 clean + 200 randomized（与 10 任务实验同一套选取规则）。
-  - pi0.5：50 任务联合训练，**只用 demo_clean，不用 randomized**（每任务 50 条，即 RoboTwin 排行榜的训练数据），训练配方完全按 RoboTwin 官方
-    `pi05_aloha_full_base`（全量微调，batch 64，20k 步）。
+  - pi0.5：50 任务联合训练，**只用 demo_clean，不用 randomized**（每任务 50 条，即 RoboTwin 排行榜的训练数据），训练配方基于 RoboTwin 官方
+    `pi05_aloha_full_base` 调整为唯一 Full SFT 配方（global batch 32，30k 步）。
 - pi0.5 移植细节和验证见 [pi05_port.md](pi05_port.md)。
 
 ### 6.2 接下来要跑的实验（按顺序）
