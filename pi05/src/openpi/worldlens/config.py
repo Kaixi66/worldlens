@@ -15,7 +15,7 @@ class WorldLensConfig:
     temperature: float = 0.07
     scales: tuple[int, ...] = (1, 2, 4, 8, 16)
     # Exact number of WorldLens anchors per global batch (static shapes). LiLa V7.12 uses ~1/8 of the batch
-    # (sample_ratio 0.125: ~16 of 128); pi0.5 keeps the same ratio: 8 anchors in the official full-FT batch of 64.
+    # (sample_ratio 0.125: ~16 of 128); pi0.5 keeps the same ratio: 4 anchors in the full-FT batch of 32.
     # None -> round(batch_size / 8), see `resolve_anchors`.
     anchors_per_batch: int | None = None
     anchor_ratio: float = 0.125

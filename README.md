@@ -13,9 +13,9 @@ trained jointly on **all 50 tasks of RoboTwin 2.0** (one model for all tasks) an
 |---|---|---|
 | Backbone | LiLa-WAM (PyTorch) | pi0.5 (Physical Intelligence openpi, **JAX**) |
 | Training data | **clean + randomized**: 50 demo_clean + 200 demo_randomized episodes per task | **clean only**: 50 demo_clean episodes per task (the RoboTwin leaderboard training data); no randomized data |
-| Recipe | Same as our earlier 10-task experiments: Stage 1, 12 epochs, batch 128, lr 2e-4 → 5e-5 | Official RoboTwin `pi05_aloha_full_base`: full fine-tuning, batch 64, 20k steps |
+| Recipe | Same as our earlier 10-task experiments: Stage 1, 12 epochs, batch 128, lr 2e-4 → 5e-5 | Adapted from RoboTwin `pi05_aloha_full_base`: full fine-tuning, global batch 32, 30k steps |
 | Baseline | Same config with WorldLens disabled | Same config without the WorldLens loss |
-| WorldLens | V7.12: λ = 0.01, ~1/8 of the samples are anchors, 1 same-episode + 4 cross-episode negatives | Same (batch 64 → 8 anchors per batch) |
+| WorldLens | V7.12: λ = 0.01, ~1/8 of the samples are anchors, 1 same-episode + 4 cross-episode negatives | Same (batch 32 → 4 anchors per batch) |
 
 Result so far (10 tasks): LiLa-WAM baseline 68.6% → **+ WorldLens V7.12 73.2%** (see [docs/](docs/)).
 
@@ -279,8 +279,8 @@ MODE=baseline  GPUS=0 BACKGROUND=true bash scripts/robotwin/lila/train/train.sh
 MODE=worldlens GPUS=1 BACKGROUND=true bash scripts/robotwin/lila/train/train.sh
 
 # pi0.5 (single process, multiple GPUs)
-MODE=baseline  GPUS=0,1,2,3 BACKGROUND=true bash scripts/robotwin/pi05/train/train.sh
-MODE=worldlens GPUS=4,5,6,7 BACKGROUND=true bash scripts/robotwin/pi05/train/train.sh
+MODE=baseline  GPUS=0,1 BACKGROUND=true bash scripts/robotwin/pi05/train/train.sh
+MODE=worldlens GPUS=2,3 BACKGROUND=true bash scripts/robotwin/pi05/train/train.sh
 ```
 
 `BACKGROUND=true` runs the job with nohup and prints the PID and log path. `--dry-run` only prints the command,
@@ -310,23 +310,27 @@ MODE=worldlens VERSION=v720 bash scripts/robotwin/lila/train/train.sh           
 
 ### 4.2 pi0.5
 
-- All GPUs in `GPUS` are used; batch 64 must be divisible by the number of GPUs.
-- **Memory**: the official config uses `fsdp_devices=1` (every GPU holds the full parameters and optimizer state),
-  which needs **80 GB** GPUs (A100/H100 80G, H200). On 40/48 GB GPUs add `FSDP_DEVICES=4` (or 8) to shard the
-  parameters across GPUs. This only changes where parameters are stored; the computation is identical.
+- All GPUs in `GPUS` are used (default `0,1`); global batch 32 must be divisible by the device count. WorldLens
+  uses 4 anchors per batch by default, which must also be divisible by the device count (1, 2 or 4 GPUs).
+- **Memory**: start with two A100/H100 80 GB GPUs and `FSDP_DEVICES=2` (the launcher default for multiple GPUs).
+  For four 40/48 GB GPUs, try `FSDP_DEVICES=4`. With a single GPU the launcher defaults to `FSDP_DEVICES=1`;
+  fit and speed are not guaranteed. FSDP must divide the visible GPU count. Eight-GPU WorldLens runs require
+  an explicit compatible anchor count (e.g. 8), which changes the anchor ratio and is not the default recipe.
+  Run a smoke test before committing to a long rental.
 - **On a new cluster, run a smoke test first** (20 steps, nothing saved; shows loss, memory and speed within
   minutes; the first step compiles for a few minutes):
   ```bash
-  MODE=worldlens GPUS=0,1,2,3 SMOKE=true bash scripts/robotwin/pi05/train/train.sh
+  MODE=worldlens GPUS=0,1 SMOKE=true bash scripts/robotwin/pi05/train/train.sh
   ```
-- Output: `$WORLDLENS_RUNS/pi05/<config>/<EXP_NAME>/`, with EXP_NAME `baseline_v1` / `worldlens_v1`:
+- Output: `$WORLDLENS_RUNS/pi05/<config>/<EXP_NAME>/`, with default full-FT EXP_NAME `baseline_v1_bs32_30k` / `worldlens_v1_bs32_30k`:
   - `train_log.jsonl`: one row every 100 steps (loss, grad_norm, sec_per_step; WorldLens runs also log
     worldlens_loss, worldlens_candidate_acc, …). Follow it with
-    `tail -f $WORLDLENS_RUNS/pi05/pi05_robotwin50_worldlens/worldlens_v1/train_log.jsonl`;
+    `tail -f $WORLDLENS_RUNS/pi05/pi05_robotwin50_worldlens/worldlens_v1_bs32_30k/train_log.jsonl`;
   - `<step>/`: latest full training state for resuming (only the latest is kept);
   - `eval/<step>/`: inference weights of every save (10k, 20k and the last step), used by evaluation;
   - run logs: `$WORLDLENS_RUNS/pi05/logs/`.
-- **Resuming**: add `RESUME=true`.
+- **Resuming**: add `RESUME=true` for a run with the same recipe and experiment name. Do not resume an old
+  batch-64/20k run into the new recipe; use the old recipe explicitly for those checkpoints.
 - WorldLens hyperparameters: append e.g. `--lambda-worldlens 0.005`, `--anchors-per-batch 16`, `--worldlens-lr-scale 1`.
 - Official LoRA recipe (batch 32, 30k steps): `LORA=true` (also pass `LORA=true` to the evaluation).
 
@@ -416,16 +420,16 @@ except for the data fields (`task_set: 50` and paths). `robotwin50_baseline.yaml
 
 `pi05_robotwin50` (baseline) / `pi05_robotwin50_worldlens` in `pi05/src/openpi/training/config.py`:
 
-| Item | Value (= official RoboTwin `pi05_aloha_full_base`) |
+| Item | Value (adapted from RoboTwin `pi05_aloha_full_base`) |
 |---|---|
 | Initialization | `pi05_base` |
 | Fine-tuning | full |
-| Batch / steps | 64 / 20,000 |
+| Batch / steps | 32 (global) / 30,000 |
 | Optimization | AdamW (β1 0.9, β2 0.95, wd 1e-10, grad clip 1.0), cosine lr: 1k warmup, peak 2.5e-5, decay to 2.5e-6 (decay_steps 30k) |
 | EMA | 0.99 |
 | Data | 50 tasks × 50 demo_clean episodes (no randomized data); state = joint angles q[t], actions = q[t+1..t+50] (delta joint actions); three cameras; prompt = episode instruction; `adapt_to_pi=False`; quantile normalization |
 | Checkpoints | every 10k steps and the last step |
-| Parallelism | data parallel; optional parameter sharding with `FSDP_DEVICES` (official = 1) |
+| Parallelism | FSDP group 2 by default (1 for single-GPU launcher); override `FSDP_DEVICES` for hardware |
 
 The optional `*_lora` configs follow the official `pi05_base_aloha_lora`: gemma_2b_lora + gemma_300m_lora,
 batch 32, 30k steps.
@@ -450,8 +454,9 @@ batch 32, 30k steps.
 
 **DINOv3 download returns 403**: the model is gated; see section 2, or use ModelScope.
 
-**pi0.5 runs out of memory at start (RESOURCE_EXHAUSTED)**: on GPUs with less than 80 GB add `FSDP_DEVICES=4`
-(or 8). If other processes share the GPUs, keep `XLA_PYTHON_CLIENT_PREALLOCATE=false`.
+**pi0.5 runs out of memory at start (RESOURCE_EXHAUSTED)**: try two 80 GB GPUs with `FSDP_DEVICES=2`,
+or four 40/48 GB GPUs with `FSDP_DEVICES=4`. If other processes share the GPUs, keep
+`XLA_PYTHON_CLIENT_PREALLOCATE=false`. Actual fit must be checked with a smoke test.
 
 **pi0.5 is slow**: check with `nvidia-smi topo -m` that the GPUs are on the same NUMA node or connected by NVLink.
 With low inter-GPU bandwidth, FSDP becomes communication-bound. On RTX 6000 Ada, 4 GPUs across NUMA nodes were
