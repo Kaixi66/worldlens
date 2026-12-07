@@ -209,6 +209,11 @@ def main(args: Args):
     anchors = worldlens_cfg.resolve_anchors(cfg.batch_size) if worldlens_on else 0
     if worldlens_on and anchors % jax.device_count():
         raise ValueError(f"anchors_per_batch {anchors} not divisible by {jax.device_count()} devices")
+    if worldlens_on and anchors < worldlens_cfg.num_cross_episode_negatives + 1:
+        # cross-episode negatives come from the other anchors of the batch
+        raise ValueError(f"anchors_per_batch {anchors} gives at most {anchors - 1} cross-episode negatives; "
+                         f"V7.12 needs {worldlens_cfg.num_cross_episode_negatives} (use >= "
+                         f"{worldlens_cfg.num_cross_episode_negatives + 1} anchors)")
     jax.config.update("jax_compilation_cache_dir",
                       os.environ.get("JAX_COMPILATION_CACHE_DIR", str(pathlib.Path("~/.cache/jax").expanduser())))
 

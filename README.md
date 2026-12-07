@@ -15,7 +15,7 @@ trained jointly on **all 50 tasks of RoboTwin 2.0** (one model for all tasks) an
 | Training data | **clean + randomized**: 50 demo_clean + 200 demo_randomized episodes per task | **clean only**: 50 demo_clean episodes per task (the RoboTwin leaderboard training data); no randomized data |
 | Recipe | Same as our earlier 10-task experiments: Stage 1, 12 epochs, batch 128, lr 2e-4 → 5e-5 | Adapted from RoboTwin `pi05_aloha_full_base`: full fine-tuning, global batch 32, 30k steps |
 | Baseline | Same config with WorldLens disabled | Same config without the WorldLens loss |
-| WorldLens | V7.12: λ = 0.01, ~1/8 of the samples are anchors, 1 same-episode + 4 cross-episode negatives | Same (batch 32 → 4 anchors per batch) |
+| WorldLens | V7.12: λ = 0.01, ~1/8 of the samples are anchors, 1 same-episode + 4 cross-episode negatives | Same candidates; 8 anchors per batch of 32 (so every anchor has 4 cross-episode negatives) |
 
 Result so far (10 tasks): LiLa-WAM baseline 68.6% → **+ WorldLens V7.12 73.2%** (see [docs/](docs/)).
 
@@ -311,7 +311,10 @@ MODE=worldlens VERSION=v720 bash scripts/robotwin/lila/train/train.sh           
 ### 4.2 pi0.5
 
 - All GPUs in `GPUS` are used (default `0,1`); global batch 32 must be divisible by the device count. WorldLens
-  uses 4 anchors per batch by default, which must also be divisible by the device count (1, 2 or 4 GPUs).
+  uses 8 anchors per batch by default, which must also be divisible by the device count (1, 2, 4 or 8 GPUs).
+  Cross-episode negatives are the other anchors' world paths, so V7.12's 4 cross-episode negatives need at least
+  5 anchors; at batch 32 the LiLa ratio of 1/8 would give only 4 anchors (3 negatives), hence the floor of 8.
+  `train_log.jsonl` reports `worldlens_cross_count` (should be 4.0).
 - **Memory**: start with two A100/H100 80 GB GPUs and `FSDP_DEVICES=2` (the launcher default for multiple GPUs).
   For four 40/48 GB GPUs, try `FSDP_DEVICES=4`. With a single GPU the launcher defaults to `FSDP_DEVICES=1`;
   fit and speed are not guaranteed. FSDP must divide the visible GPU count. Eight-GPU WorldLens runs require
@@ -396,7 +399,7 @@ GPU type; compare per-task results, not only the average. See section 4 of
 | FiLM | off | `world_condition.enabled: false` | not implemented |
 | Negatives | 1 same-episode path (≥ 2L away) + 4 cross-episode paths | `worldlens_negative_mode: episode_balanced`, `worldlens_num_same_episode_negatives: 1`, `worldlens_num_cross_episode_negatives: 4`, `worldlens_negative_exclusion_multiplier: 2`, `worldlens_reuse_world_signatures: true` | `num_same_episode_negatives`, `num_cross_episode_negatives`, `negative_exclusion_multiplier` |
 | Scales | {1, 2, 4, 8, 16}, one per batch | `worldlens_scales`, `worldlens_scale_sampling: batch_uniform` | `scales` |
-| Anchors | ~1/8 of the samples, balanced over tasks → episodes | `worldlens_sample_ratio: 0.125`, `worldlens_sampling_balance: task_episode` | `anchor_ratio=0.125` (or `--anchors-per-batch`) |
+| Anchors | ~1/8 of the samples, balanced over tasks → episodes | `worldlens_sample_ratio: 0.125`, `worldlens_sampling_balance: task_episode` | `max(round(B/8), 8)` = 8 at batch 32 (or `--anchors-per-batch`) |
 | Loss weight | λ = 0.01, linear warmup over the first 5% of steps | `training.lambda_worldlens`, `worldlens_warmup_ratio` | `lambda_worldlens`, `warmup_ratio` |
 | WorldLens module LR | LiLa: same as the model; pi0.5: policy LR × 4 | `worldlens_qformer_lr_scale: 1.0` | `lr_scale=4.0` |
 

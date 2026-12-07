@@ -14,11 +14,15 @@ class WorldLensConfig:
     warmup_ratio: float = 0.05
     temperature: float = 0.07
     scales: tuple[int, ...] = (1, 2, 4, 8, 16)
-    # Exact number of WorldLens anchors per global batch (static shapes). LiLa V7.12 uses ~1/8 of the batch
-    # (sample_ratio 0.125: ~16 of 128); pi0.5 keeps the same ratio: 4 anchors in the full-FT batch of 32.
-    # None -> round(batch_size / 8), see `resolve_anchors`.
+    # Exact number of WorldLens anchors per global batch (static shapes). None -> `resolve_anchors`:
+    # max(round(batch_size * anchor_ratio), min_anchors_per_batch).
+    # Cross-episode negatives are the positive world paths of the *other* anchors in the batch, so V7.12's
+    # 4 cross-episode negatives need >= 5 anchors from distinct episodes. LiLa (batch 128, ratio 1/8) has ~16
+    # anchors; at pi0.5's batch 32 the ratio alone would give 4 anchors = only 3 cross negatives. The floor of 8
+    # restores 1 positive + 1 same-episode + 4 cross-episode candidates (and divides 1/2/4/8 GPUs).
     anchors_per_batch: int | None = None
     anchor_ratio: float = 0.125
+    min_anchors_per_batch: int = 8
     sampling_balance: str = "task_episode"
     num_same_episode_negatives: int = 1
     num_cross_episode_negatives: int = 4
@@ -47,4 +51,4 @@ class WorldLensConfig:
     def resolve_anchors(self, batch_size: int) -> int:
         if self.anchors_per_batch is not None:
             return int(self.anchors_per_batch)
-        return max(1, round(batch_size * self.anchor_ratio))
+        return max(round(batch_size * self.anchor_ratio), self.min_anchors_per_batch)

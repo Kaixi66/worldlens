@@ -211,6 +211,8 @@ def worldlens_loss(modules: WorldLensModules, cfg: WorldLensConfig, action_hidde
     info = {
         "worldlens_loss": loss,
         "worldlens_scored": scored.sum().astype(jnp.float32),
+        # cross-episode negatives per scored anchor (V7.12: 4)
+        "worldlens_cross_count": masked_mean(batch["worldlens_cross_valid"].sum(axis=1).astype(jnp.float32), scored),
         "worldlens_candidate_acc": masked_mean((logits.argmax(axis=1) == 0).astype(jnp.float32), scored),
         "worldlens_same_acc": masked_mean((pos > same).astype(jnp.float32), scored & batch["worldlens_same_valid"]),
         "worldlens_cross_acc": masked_mean((pos > max_cross).astype(jnp.float32),

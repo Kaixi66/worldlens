@@ -7,7 +7,7 @@ V7.12 完全一致。
 
 | 文件 | 作用 |
 |---|---|
-| `pi05/src/openpi/worldlens/config.py` | `WorldLensConfig`（默认 V7.12：λ=0.01，anchor 比例 1/8，1 同 + 4 跨，尺度 {1,2,4,8,16}） |
+| `pi05/src/openpi/worldlens/config.py` | `WorldLensConfig`（默认 V7.12：λ=0.01，每 batch 至少 8 个 anchor，1 同 + 4 跨，尺度 {1,2,4,8,16}） |
 | `pi05/src/openpi/worldlens/jax_dinov3.py` | 纯 JAX 的冻结 DINOv3 ViT-L/16，直接读 HF safetensors；只做前向，不进 TrainState |
 | `pi05/src/openpi/worldlens/jax_worldlens.py` | Q-Former 世界编码器、动作投影 MLP、log-signature、InfoNCE（flax nnx，静态形状） |
 | `pi05/src/openpi/worldlens/pi0_worldlens.py` | `Pi0WorldLensConfig` / `Pi0WorldLens`（pi0.5 + `worldlens` 子模块）、权重加载器 |
@@ -33,7 +33,7 @@ V7.12 完全一致。
 
 | 项目 | LiLa（PyTorch） | pi0.5（JAX） | 原因 |
 |---|---|---|---|
-| anchor 数 | 每个样本以概率 0.125 成为 anchor（batch 128 期望约 16 个） | 每 batch **恰好** round(B/8) 个（全量 B=32 → 4 个） | jit 需要静态形状；保持 1/8 的比例 |
+| anchor 数 | 每个样本以概率 0.125 成为 anchor（batch 128 期望约 16 个） | 每 batch **恰好** max(round(B/8), 8) 个（B=32 → 8 个） | jit 需要静态形状。跨 episode 负样本取自同 batch 其他 anchor 的正样本路径，B=32 时按 1/8 只有 4 个 anchor，每个只剩 3 条跨 episode 负样本，与 V7.12 的 1+1+4 不符；下限 8 保证每个 anchor 都有 4 条（训练日志 `worldlens_cross_count` 应为 4.0）。代价：anchor 比例变为 1/4，DINOv3 每步编码 272 帧，整步计算约多 5% |
 | 路径长度 | 按 L 变长 | 一律补零到 17 帧（max_scale + 1） | 静态形状。补零的增量为 0，log-signature 一阶（求和）和二阶（每项都含增量因子）都不变，**补零是精确的** |
 | 跨 episode 候选 | batch 内其他正样本 | 同上，在 host 上采样后作为索引传入 | 一样的规则，只是采样放在数据侧 |
 | WorldLens 模块学习率 | 与主模型相同（2e-4） | pi0.5 学习率 × 4（峰值 1e-4） | pi0.5 微调学习率只有 2.5e-5，WorldLens 模块从零开始训练，用 2.5e-5 太慢。可用 `--worldlens-lr-scale` 修改 |
@@ -59,6 +59,7 @@ right→cam_right_wrist，prompt 为该 episode 随机一条 "seen" 指令。与
 | 2026-11-12/13 | pi0.5 LoRA baseline 30k 步完整训练（旧仓库） | 正常收敛，loss 0.1285 → 0.0013 |
 | 2026-12-06 | 历史 LoRA 配方（现已移除）真实数据 4 步（batch 8，2 anchor，1 张 RTX 6000 Ada） | flow loss 与 WorldLens loss 都正常，WorldLens 梯度非零，λ 按预热增长；约 4.7 s/step |
 | 2026-12-06 | 训练 3 步 → 保存 → `serve_policy` 加载 WorldLens checkpoint → `scripts/check_serve_roundtrip.py` 发送真实 RoboTwin 观测 | 加载、推理正常，返回 (50, 14) 动作 chunk |
+| 2026-12-07 | 每 batch 8 个 anchor（B=32）：真实数据管线连续 10 个 batch（5 个尺度各 2 次） | 80 个 anchor 全部拿到 4 条跨 episode 负样本，`worldlens_cross_count`=4.00，loss 正常 |
 
 2026-12-06 冒烟测试时修掉了三个（旧 pi05_LAVA 仓库里同样存在、但从未触发过的）bug：
 
