@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
 """Build a reproducible RoboTwin training view (symlinks) and its LiLa normalization stats.
 
-Generalization of build_robotwin_10_subset.py (which built the 10-task "robotwin_200_10" set used for all
-V1-V7.20 experiments) to any task list, by default every task directory of --source (all 50 RoboTwin 2.0
-tasks). For each task it keeps up to --clean-per-task valid clean episodes and exactly
+Works for any task list (--tasks), by default every task directory of --source (all 50 RoboTwin 2.0 tasks).
+For each task it keeps up to --clean-per-task valid clean episodes and exactly
 --randomized-per-task valid randomized episodes, in numeric episode order after the action-outlier filter
 (|joint| <= pi, grippers excluded). Instructions are linked next to the data. Source data is never modified.
 

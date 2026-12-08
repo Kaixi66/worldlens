@@ -161,8 +161,7 @@ checkpoints.
 - `"10"`: the 10-task development subset, capped at 50 clean and 200
   randomized demonstrations per task.
 
-The subset utility is available at
-[`utils/build_robotwin_10_subset.py`](utils/build_robotwin_10_subset.py).
+Build it with [`utils/build_robotwin_subset.py`](utils/build_robotwin_subset.py) and `--tasks <the 10 tasks>`.
 
 ## Training
 

@@ -185,63 +185,44 @@ The data comes from the Hugging Face dataset
 Each task has two zips: `aloha-agilex_clean_50.zip` (50 clean episodes) and `aloha-agilex_randomized_500.zip`
 (500 domain-randomized episodes).
 
-### 3.1 pi0.5: processed clean-50 set (download only)
+### 3.1 Clean demonstrations (both backbones)
 
-pi0.5 trains on the 50 `demo_clean` episodes of each task. The processed set is on Hugging Face:
+The 50 `demo_clean` episodes of every task, already processed, are on Hugging Face:
 [`AAyano/RoboTwin2.0-aloha-agilex-clean50-processed`](https://huggingface.co/datasets/AAyano/RoboTwin2.0-aloha-agilex-clean50-processed)
-(~29 GB, same `<task>/demo_clean/{data,instructions}` layout and HDF5 fields as the original zips).
+(~29 GB).
 
 ```bash
 hf download AAyano/RoboTwin2.0-aloha-agilex-clean50-processed --repo-type dataset \
-  --local-dir $WORLDLENS_DATA/robotwin50_clean
-find $WORLDLENS_DATA/robotwin50_clean -path "*demo_clean/data/*.hdf5" | wc -l   # 2438
+  --local-dir $WORLDLENS_DATA/robotwin50
+find $WORLDLENS_DATA/robotwin50 -path "*demo_clean/data/*.hdf5" | wc -l   # 2438
 ```
 
-It was built from `TianxingChen/RoboTwin2.0@3dc3b79` (`dataset/*/aloha-agilex_clean_50.zip`, 2500 episodes):
+Built from `TianxingChen/RoboTwin2.0@3dc3b79` (`dataset/*/aloha-agilex_clean_50.zip`, 2500 episodes):
+only `data/` and `instructions/` are kept; the 62 episodes in which an arm joint of `joint_action/vector`
+(all dims except the grippers 6, 13) leaves [-π, π] are dropped (`removed_outliers.tsv` in the dataset);
+stationary segments are removed with `lila/utils/clean_dataset_stationary.py` (threshold 1e-6, margin 1).
 
-1. extract `data/` and `instructions/`;
-2. drop the 62 episodes in which an arm joint of `joint_action/vector` (all dims except grippers 6, 13) leaves
-   [-π, π], found with [`pi05/scripts/find_outliers_robotwin.py`](pi05/scripts/find_outliers_robotwin.py) on this
-   data (list: `removed_outliers.tsv` in the dataset);
-3. remove stationary segments with `lila/utils/clean_dataset_stationary.py` (threshold 1e-6, margin 1),
-   452,914 frames remain.
-
-`scripts/robotwin/pi05/train/train.sh` reads `$WORLDLENS_DATA/robotwin50_clean` (override with `PI05_DATA_DIR`).
-
-### 3.2 LiLa: download, extract, clean (clean + randomized)
+### 3.2 Randomized demonstrations (LiLa only)
 
 ```bash
 RAW=$WORLDLENS_DATA/robotwin_raw; DATA=$WORLDLENS_DATA/robotwin50
-
-# (1) download the zips of all 50 tasks (for pi0.5 only, drop the randomized pattern)
-huggingface-cli download TianxingChen/RoboTwin2.0 --repo-type dataset --local-dir $RAW \
-  --include "dataset/*/aloha-agilex_clean_50.zip" "dataset/*/aloha-agilex_randomized_500.zip"
-
-# (2) extract only data/ and instructions/ into <task>/demo_{clean,randomized}/{data,instructions}
-for zip in $RAW/dataset/*/aloha-agilex_*.zip; do
+hf download TianxingChen/RoboTwin2.0 --repo-type dataset --local-dir $RAW \
+  --include "dataset/*/aloha-agilex_randomized_500.zip"
+# extract only data/ and instructions/ into <task>/demo_randomized/{data,instructions}
+for zip in $RAW/dataset/*/aloha-agilex_randomized_500.zip; do
   task=$(basename $(dirname $zip)); name=$(basename $zip .zip)
-  split=$([[ $name == *clean* ]] && echo demo_clean || echo demo_randomized)
-  [[ -d $DATA/$task/$split/data ]] && continue
+  [[ -d $DATA/$task/demo_randomized/data ]] && continue
   unzip -q -o $zip "$name/data/*" "$name/instructions/*" -d $DATA/$task/.tmp
-  mkdir -p $DATA/$task/$split && mv $DATA/$task/.tmp/$name/{data,instructions} $DATA/$task/$split/ && rm -rf $DATA/$task/.tmp
+  mkdir -p $DATA/$task/demo_randomized && mv $DATA/$task/.tmp/$name/{data,instructions} $DATA/$task/demo_randomized/
+  rm -rf $DATA/$task/.tmp
 done
-
-# (3) remove outliers (429 episodes with joint angles beyond ±π, same as in all previous experiments).
-#     Note: this list was produced on an earlier local copy of the data. On the current HF release it does not
-#     match for demo_clean (only 6 of its 34 clean entries exceed ±π; 56 other clean episodes do), which is why
-#     pi0.5 uses the recomputed set of 3.1. It is kept here so LiLa stays comparable with earlier runs.
-grep -oE "/data/[a-z0-9_]+/demo_(clean|randomized)/data/episode[0-9]+\.hdf5" "lila/utils/outlier_files 500-all.txt" \
-  | sed 's#^/data/##' | sort -u | while read -r rel; do
-    rm -f "$DATA/$rel" "$DATA/${rel%/data/*}/instructions/$(basename $rel .hdf5).json"; done
-
-# (4) remove stationary segments (LiLa-WAM tool; modifies the HDF5 files in place)
-(cd lila && .venv/bin/python utils/clean_dataset_stationary.py --dataset_dir $DATA --data_mode both --report_dir $DATA/.cleaning_report)
-
-# (5) check: there should be 2466 clean episodes (50×50 minus 34 outliers)
-find $DATA -path "*demo_clean/data/*.hdf5" | wc -l
+# remove stationary segments (same tool and settings as the clean set; modifies the HDF5 files in place)
+(cd lila && .venv/bin/python utils/clean_dataset_stationary.py --dataset_dir $DATA --data_mode randomized \
+  --report_dir $DATA/.cleaning_report)
+rm -rf $RAW
 ```
 
-The zips can be deleted afterwards (`rm -rf $RAW`).
+Outlier episodes (same ±π rule) are skipped when the LiLa training view is built in 3.3.
 
 Episode format (`<task>/demo_{clean,randomized}/data/episode<N>.hdf5`):
 
@@ -249,7 +230,7 @@ Episode format (`<task>/demo_{clean,randomized}/data/episode<N>.hdf5`):
 |---|---|
 | `joint_action/vector` | (T, 14) joint angles: left arm 6 + left gripper 1 + right arm 6 + right gripper 1 |
 | `endpose/*` | end-effector poses and grippers (LiLa's state) |
-| `observation/{head,left,right}_camera/rgb` | one JPEG byte string per frame |
+| `observation/{head,front,left,right}_camera/rgb` | one JPEG byte string per frame |
 | `<task>/demo_*/instructions/episode<N>.json` | language instructions (seen / unseen); pi0.5 uses them as prompts |
 
 ### 3.3 LiLa training view (LiLa only)
@@ -267,26 +248,23 @@ $PY lila/utils/build_robotwin_subset.py --source $WORLDLENS_DATA/robotwin50 \
   --checkpoint_path $WORLDLENS_CKPT/dinov3-vitl16-pretrain-lvd1689m)
 ```
 
-Randomized episodes are taken in episode-index order, skipping episodes with out-of-range joint actions. This is
-exactly the selection rule of the earlier 10-task experiments.
+Episodes are taken in episode-index order, skipping those with an arm joint beyond ±π.
 
 ### 3.4 pi0.5 normalization stats (usually not needed)
 
-The repository ships `pi05/assets/robotwin/robotwin50_clean/norm_stats.json`, computed from the 2438 episodes of
-the processed set in 3.1. Recompute only if you change the data:
+The repository ships `pi05/assets/robotwin/robotwin50_clean/norm_stats.json`, computed from the 2438 clean
+episodes of 3.1. Recompute only if you change the data:
 
 ```bash
 (cd pi05 && JAX_PLATFORMS=cpu .venv/bin/python scripts/compute_norm_stats_robotwin.py --config pi05_robotwin50 \
-  --data-dir $WORLDLENS_DATA/robotwin50_clean --task-set 50 --data-mode clean)
+  --data-dir $WORLDLENS_DATA/robotwin50 --task-set 50 --data-mode clean)
 ```
 
 ### 3.5 Resulting layout
 
 ```
 $WORLDLENS_DATA/
-├── robotwin50_clean/                3.1 pi0.5 data (processed clean-50)
-│   └── <task>/demo_clean/{data,instructions}/
-├── robotwin50/                      3.2 LiLa data
+├── robotwin50/                      3.1 demo_clean (pi0.5 reads only this) + 3.2 demo_randomized
 │   └── <task>/demo_{clean,randomized}/{data,instructions}/
 ├── robotwin50_mix200/               3.3 symlink view (LiLa)
 └── robotwin50_mix200_assets/
