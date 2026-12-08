@@ -36,51 +36,8 @@ def load_config(config_path):
     return OmegaConf.load(config_path)
 
 
-EB_FAMILY_METRICS = (
-    ("Positive_Probability", "positive_probability"),
-    ("Same_Episode_Probability", "same_episode_probability"),
-    ("Cross_Episode_Probability", "cross_episode_probability"),
-    ("Same_Episode_Prob_Per_Candidate", "same_episode_probability_per_candidate"),
-    ("Cross_Episode_Prob_Per_Candidate", "cross_episode_probability_per_candidate"),
-    ("Same_Episode_Mass_Fraction", "same_episode_mass_fraction"),
-    ("Same_Episode_Mass_Uniform", "same_episode_mass_uniform"),
-    ("Hardest_Is_Same_Episode", "hardest_is_same_episode"),
-    ("Same_Episode_Acc", "same_episode_acc"),
-    ("Cross_Episode_Acc", "cross_episode_acc"),
-    ("Same_Episode_Margin", "same_episode_margin"),
-    ("Cross_Episode_Margin", "cross_episode_margin"),
-    ("Same_Episode_Distance_Over_L", "same_episode_distance_over_l"),
-    ("Same_Episode_Distance_Over_L_Min", "same_episode_distance_over_l_min"),
-    ("Same_Task_Cross_Fraction", "same_task_cross_fraction"),
-    ("Same_Task_Cross_Acc", "same_task_cross_acc"),
-    ("Cross_Task_Cross_Acc", "cross_task_cross_acc"),
-    ("Same_Task_Cross_Prob_Per_Candidate", "same_task_cross_probability_per_candidate"),
-    ("Cross_Task_Cross_Prob_Per_Candidate", "cross_task_cross_probability_per_candidate"),
-    ("EB_World_Path_Count", "episode_balanced_world_path_count"),
-    *((f"Same_Episode_Acc_{band.capitalize()}", f"same_episode_acc_{band}") for band in ("near", "mid", "far")),
-    *((f"Same_Episode_Band_Fraction_{band.capitalize()}", f"same_episode_band_fraction_{band}")
-      for band in ("near", "mid", "far")),
-    *((f"Same_Episode_Sampled_{band.capitalize()}", f"same_episode_sampled_{band}")
-      for band in ("near", "mid", "far", "none")),
-    ("Same_Episode_Rejected_Fraction", "same_episode_rejected_fraction"),
-    ("Same_Episode_Action_Rel", "same_episode_action_rel"),
-    *((f"Cross_Scale_{variant.capitalize()}_{name}", f"cross_scale_{variant}_{key}")
-      for variant in ("extend", "prefix")
-      for name, key in (("Availability", "availability"), ("Acc", "acc"), ("Hardest", "hardest"),
-                        ("Probability", "probability"), ("Ok", "ok"), ("Static", "static"),
-                        ("Boundary", "boundary"), ("Too_Short", "too_short"),
-                        *((f"Acc_S{scale}", f"acc_s{scale}") for scale in (1, 2, 4, 8, 16)))),
-    *((f"{name}_S{scale}", f"{key}_s{scale}") for scale in (1, 2, 4, 8, 16)
-      for name, key in (("Same_Episode_Mass_Fraction", "same_episode_mass_fraction"),
-                        ("Hardest_Is_Same_Episode", "hardest_is_same_episode"),
-                        ("Same_Episode_Acc", "same_episode_acc"),
-                        ("Cross_Episode_Acc", "cross_episode_acc"))),
-)
-
-
 class LossLogger:
     METRICS = (
-        # Base objectives and global WorldLens correspondence
         ("Loss_Flow", "loss_mse", ".6f"),
         ("Loss_Future", "loss_future_feat", ".6f"),
         ("Loss_WorldLens", "loss_worldlens", ".6f"),
@@ -92,145 +49,19 @@ class LossLogger:
         ("WorldLens_Base_Ratio", "worldlens_base_ratio", ".6f"),
         ("Pos_Sim", "pos_sim", ".6f"),
         ("Negative_Sim", "negative_sim", ".6f"),
-        ("Shuffle_Sim", "shuffle_sim", ".6f"),
-        ("Order_Margin", "order_margin", ".6f"),
         ("Retrieval_Acc", "retrieval_acc", ".6f"),
-        ("Action_Pair_Sim", "action_pair_sim", ".6f"),
-        ("World_Pair_Sim", "world_pair_sim", ".6f"),
-        ("FiLM_Gamma_RMS", "film_gamma_rms", ".8f"),
-        ("FiLM_Beta_RMS", "film_beta_rms", ".8f"),
-        ("FiLM_Context_Count", "film_context_count", "d"),
-        ("FiLM_Grad_Norm", "film_grad_norm", ".8f"),
-        ("Same_Task_Neg_Sim", "same_task_negative_sim", ".6f"),
-        ("Cross_Task_Neg_Sim", "cross_task_negative_sim", ".6f"),
-        ("Task_Shortcut_Gap", "task_shortcut_gap", ".6f"),
-        ("Temporal_Neg_Sim", "temporal_negative_sim", ".6f"),
-        ("Temporal_Margin", "temporal_margin", ".6f"),
-        ("Temporal_Acc", "temporal_acc", ".6f"),
-        ("Order_Acc", "order_acc", ".6f"),
         ("Candidate_Acc", "candidate_acc", ".6f"),
-        ("Positive_Temporal_World_Sim", "positive_temporal_world_sim", ".6f"),
-        ("Positive_Far_World_Sim", "positive_far_world_sim", ".6f"),
-        ("Cross_Task_Family_Sim", "cross_task_family_sim", ".6f"),
-        ("Cross_Task_Margin", "cross_task_margin", ".6f"),
-        ("Cross_Task_Acc", "cross_task_acc", ".6f"),
-        ("Far_Neg_Sim", "far_negative_sim", ".6f"),
-        ("Far_Margin", "far_margin", ".6f"),
-        ("Far_Acc", "far_acc", ".6f"),
-        ("Block_Swap_Sim", "block_swap_sim", ".6f"),
-        ("Block_Swap_Margin", "block_swap_margin", ".6f"),
-        ("Block_Swap_Acc", "block_swap_acc", ".6f"),
-        ("Derangement_Sim", "derangement_sim", ".6f"),
-        ("Derangement_Margin", "derangement_margin", ".6f"),
-        ("Derangement_Acc", "derangement_acc", ".6f"),
-        ("Order_Family_Sim", "order_family_sim", ".6f"),
-        ("Average_Negative_Family_Count", "average_negative_family_count", ".4f"),
-        ("Hardest_Cross_Task_Fraction", "hardest_cross_task_fraction", ".6f"),
-        ("Hardest_Local_Fraction", "hardest_local_fraction", ".6f"),
-        ("Hardest_Far_Fraction", "hardest_far_fraction", ".6f"),
-        ("Hardest_Order_Fraction", "hardest_order_fraction", ".6f"),
-        ("Cross_Task_Candidate_Count", "cross_task_candidate_count", ".4f"),
-        ("Batch_Candidate_Count", "batch_candidate_count", ".4f"),
-        ("Same_Task_Batch_Candidate_Count", "same_task_batch_candidate_count", ".4f"),
-        ("Negative_Candidate_Count", "negative_candidate_count", ".4f"),
-        ("Batch_Margin", "batch_margin", ".6f"),
-        ("Batch_Acc", "batch_acc", ".6f"),
-        ("Hardest_Batch_Fraction", "hardest_batch_fraction", ".6f"),
-        ("Hardest_Same_Task_Fraction", "hardest_same_task_fraction", ".6f"),
         ("State_Endpoint_Error", "state_endpoint_error", ".8f"),
-        ("Order_Signature_Distance", "order_signature_distance", ".6f"),
-        ("Order_Equivalent_Fraction", "order_equivalent_fraction", ".4f"),
-        ("Order_Candidate_Count", "order_candidate_count", ".4f"),
-        # V5 detached action-similarity weighting
-        ("Arm_State_Distance", "arm_state_distance", ".6f"),
-        ("Arm_Change_Distance", "arm_change_distance", ".6f"),
-        # Compatibility alias: the old Arm_Action metric meant arm change.
-        ("Arm_Action_Distance", "arm_action_distance", ".6f"),
-        ("Gripper_State_Distance", "gripper_state_distance", ".6f"),
-        ("Gripper_Change_Distance", "gripper_change_distance", ".6f"),
-        ("Raw_Combined_Action_Distance", "raw_combined_action_distance", ".6f"),
-        ("Combined_Action_Distance", "combined_action_distance", ".6f"),
-        ("Calibrated_Arm_Action_Distance",
-         "calibrated_arm_action_distance", ".6f"),
-        ("Calibrated_Arm_State_Distance",
-         "calibrated_arm_state_action_distance", ".6f"),
-        ("Calibrated_Arm_Change_Distance",
-         "calibrated_arm_change_action_distance", ".6f"),
-        ("Calibrated_Gripper_State_Distance",
-         "calibrated_gripper_state_action_distance", ".6f"),
-        ("Calibrated_Gripper_Change_Distance",
-         "calibrated_gripper_change_action_distance", ".6f"),
-        *((f"Action_Component_Beta_{component}_S{scale}",
-           f"action_component_beta_{key}_s{scale}", ".6f")
-          for component, key in (("ArmState", "arm_state"),
-                                 ("ArmChange", "arm_change"),
-                                 ("GripperState", "gripper_state"),
-                                 ("GripperChange", "gripper_change"))
-          for scale in (1, 2, 4, 8, 16)),
-        *((f"Action_Distance_{component}_Contribution_Fraction",
-           f"action_distance_{key}_contribution_fraction", ".6f")
-          for component, key in (("ArmState", "arm_state"),
-                                 ("ArmChange", "arm_change"),
-                                 ("GripperState", "gripper_state"),
-                                 ("GripperChange", "gripper_change"))),
-        *((f"Action_Distance_{family}_Median_S{scale}",
-           f"action_distance_{family.lower()}_median_s{scale}", ".6f")
-          for family in ("Cross", "Local", "Far")
-          for scale in (1, 2, 4, 8, 16)),
-        *((f"Action_Distance_Aggregate_S{scale}",
-           f"action_distance_aggregate_s{scale}", ".6f")
-          for scale in (1, 2, 4, 8, 16)),
-        *((f"Action_Distance_Beta_S{scale}",
-           f"action_distance_beta_s{scale}", ".6f")
-          for scale in (1, 2, 4, 8, 16)),
-        *((f"{family}_Neg_Weight_Mean", f"{key}_neg_weight_mean", ".6f")
-          for family, key in (("CrossTask", "cross_task"),
-                              ("Local", "local"), ("Far", "far"))),
-        *((f"{family}_Neg_Weight_Below_0_5", f"{key}_neg_weight_below_0_5", ".6f")
-          for family, key in (("CrossTask", "cross_task"),
-                              ("Local", "local"), ("Far", "far"))),
-        ("Effective_Negative_Mass", "effective_negative_mass", ".6f"),
-        *((f"{kind}_{family}_Margin", f"{kind.lower()}_{key}_margin", ".6f")
-          for kind in ("Raw", "Weighted")
-          for family, key in (("CrossTask", "cross_task"),
-                              ("Local", "local"), ("Far", "far"))),
-        *((f"{kind}_{family}_Acc", f"{kind.lower()}_{key}_acc", ".6f")
-          for kind in ("Raw", "Weighted")
-          for family, key in (("CrossTask", "cross_task"),
-                              ("Local", "local"), ("Far", "far"))),
-        ("Raw_Candidate_Acc", "raw_candidate_acc", ".6f"),
-        ("Weighted_Candidate_Acc", "weighted_candidate_acc", ".6f"),
-        *((f"{kind}_Hardest_{family}_Fraction",
-           f"{kind.lower()}_hardest_{key}_fraction", ".6f")
-          for kind in ("Raw", "Weighted")
-          for family, key in (("CrossTask", "cross_task"), ("Local", "local"),
-                              ("Far", "far"), ("Order", "order"))),
-        # Action execution and alignment-tap health (existing-forward reductions)
         ("Loss_Flow_Pos_0_7", "loss_flow_pos_0_7", ".6f"),
         ("Loss_Flow_Pos_8_15", "loss_flow_pos_8_15", ".6f"),
         ("Loss_Flow_Pos_16_31", "loss_flow_pos_16_31", ".6f"),
         ("Loss_Flow_Executed", "loss_flow_executed", ".6f"),
-        ("Tap_Final_Cos", "tap_final_cos", ".6f"),
-        ("Tap_Final_L2", "tap_final_l2", ".6f"),
-        ("Tap_Hidden_Norm", "tap_hidden_norm", ".6f"),
-        ("Tap_Hidden_Std", "tap_hidden_std", ".6f"),
         ("Final_Hidden_Norm", "final_hidden_norm", ".6f"),
         ("Final_Hidden_Std", "final_hidden_std", ".6f"),
-        # Representation health
-        ("Raw_Change_Norm", "raw_change_norm", ".6f"),
-        ("Raw_Change_Std", "raw_change_std", ".6f"),
-        ("Raw_Change_Norm_CV", "raw_change_norm_cv", ".6f"),
-        ("InputNorm_Change_Norm", "input_norm_change_norm", ".6f"),
-        ("InputNorm_Change_Norm_CV", "input_norm_change_norm_cv", ".6f"),
-        ("Raw_InputNorm_Norm_Corr", "raw_input_norm_norm_corr", ".6f"),
-        ("Raw_WorldResidual_Norm_Corr", "raw_world_residual_norm_corr", ".6f"),
         ("World_Residual_Norm", "world_residual_norm", ".6f"),
         ("World_Residual_Std", "world_residual_std", ".6f"),
         ("Action_Residual_Norm", "action_residual_norm", ".6f"),
         ("Action_Residual_Std", "action_residual_std", ".6f"),
-        # Raw and EMA-calibrated LogSig geometry
-        ("Signature_EMA_RMS_Min", "signature_ema_rms_min", ".8e"),
-        ("Signature_EMA_RMS_Max", "signature_ema_rms_max", ".8e"),
         ("Action_LogSig_L1_Raw_Norm", "action_logsig_l1_raw_norm", ".6f"),
         ("Action_LogSig_L2_Raw_Norm", "action_logsig_l2_raw_norm", ".6f"),
         ("Action_LogSig_L2_L1_Ratio", "action_logsig_l2_l1_ratio", ".6f"),
@@ -243,84 +74,68 @@ class LossLogger:
         ("World_LogSig_L1_Calibrated_Norm", "world_logsig_l1_calibrated_norm", ".6f"),
         ("World_LogSig_L2_Calibrated_Norm", "world_logsig_l2_calibrated_norm", ".6f"),
         ("World_LogSig_L2_Energy_Fraction", "world_logsig_l2_energy_fraction", ".6f"),
-        ("Third_Action_Raw_Norm", "third_action_raw_norm", ".6f"),
-        ("Third_World_Raw_Norm", "third_world_raw_norm", ".6f"),
-        ("Third_Action_Calibrated_Norm", "third_action_calibrated_norm", ".6f"),
-        ("Third_World_Calibrated_Norm", "third_world_calibrated_norm", ".6f"),
-        ("Third_Action_Energy_Fraction", "third_action_energy_fraction", ".6f"),
-        ("Third_World_Energy_Fraction", "third_world_energy_fraction", ".6f"),
-        ("Third_Base_Candidate_Acc", "third_base_candidate_acc", ".6f"),
-        ("Third_Candidate_Acc_Gain", "third_candidate_acc_gain", ".6f"),
-        ("Third_Positive_Score_Contribution", "third_positive_score_contribution", ".6f"),
-        ("Third_Negative_Score_Contribution", "third_negative_score_contribution", ".6f"),
-        *((f"Third_Action_Energy_Fraction_S{scale}",
-           f"third_action_energy_fraction_s{scale}", ".6f") for scale in (1, 2, 4, 8, 16)),
-        *((f"Third_World_Energy_Fraction_S{scale}",
-           f"third_world_energy_fraction_s{scale}", ".6f") for scale in (1, 2, 4, 8, 16)),
-        *((f"Action_LogSig_L2_L1_Ratio_S{scale}",
-           f"action_logsig_l2_l1_ratio_s{scale}", ".6f")
-          for scale in (2, 4, 8, 16)),
-        *((f"World_LogSig_L2_L1_Ratio_S{scale}",
-           f"world_logsig_l2_l1_ratio_s{scale}", ".6f")
-          for scale in (2, 4, 8, 16)),
-        # Per-scale WorldLens behavior
-        *((f"Loss_S{scale}", f"loss_s{scale}", ".6f") for scale in (1, 2, 4, 8, 16)),
-        *((f"Pos_Sim_S{scale}", f"pos_sim_s{scale}", ".6f") for scale in (1, 2, 4, 8, 16)),
-        *((f"Order_Margin_S{scale}", f"order_margin_s{scale}", ".6f") for scale in (1, 2, 4, 8, 16)),
-        *((f"Temporal_Neg_Sim_S{scale}", f"temporal_negative_sim_s{scale}", ".6f")
-          for scale in (1, 2, 4, 8, 16)),
-        *((f"Temporal_Margin_S{scale}", f"temporal_margin_s{scale}", ".6f")
-          for scale in (1, 2, 4, 8, 16)),
-        *((f"Temporal_Acc_S{scale}", f"temporal_acc_s{scale}", ".6f")
-          for scale in (1, 2, 4, 8, 16)),
-        *((f"Order_Acc_S{scale}", f"order_acc_s{scale}", ".6f")
-          for scale in (1, 2, 4, 8, 16)),
-        *((f"Candidate_Acc_S{scale}", f"candidate_acc_s{scale}", ".6f")
-          for scale in (1, 2, 4, 8, 16)),
-        *((f"Far_Margin_S{scale}", f"far_margin_s{scale}", ".6f")
-          for scale in (1, 2, 4, 8, 16)),
-        *((f"Cross_Task_Margin_S{scale}", f"cross_task_margin_s{scale}", ".6f")
-          for scale in (1, 2, 4, 8, 16)),
-        *((f"Block_Swap_Margin_S{scale}", f"block_swap_margin_s{scale}", ".6f")
-          for scale in (1, 2, 4, 8, 16)),
-        *((f"Derangement_Margin_S{scale}", f"derangement_margin_s{scale}", ".6f")
-          for scale in (1, 2, 4, 8, 16)),
-        *((f"Action_LogSig_L2_Energy_Fraction_S{scale}",
-           f"action_logsig_l2_energy_fraction_s{scale}", ".6f")
-          for scale in (2, 4, 8, 16)),
-        *((f"World_LogSig_L2_Energy_Fraction_S{scale}",
-           f"world_logsig_l2_energy_fraction_s{scale}", ".6f")
-          for scale in (2, 4, 8, 16)),
-        *((f"{side}_LogSig_L{level}_EMA_RMS_S{scale}",
-           f"{side.lower()}_logsig_l{level}_ema_rms_s{scale}", ".6f")
-          for side in ("Action", "World") for level in (1, 2)
-          for scale in (2, 4, 8, 16)),
-        # Flow-timestep-conditioned WorldLens behavior
-        ("WorldLens_T_Mean", "worldlens_t_mean", ".6f"),
-        *((f"Loss_{label}", f"loss_{key}", ".6f") for label, key in (
-            ("T0_025", "t0_025"), ("T025_050", "t025_050"),
-            ("T050_075", "t050_075"), ("T075_100", "t075_100"))),
-        *((f"Pos_Sim_{label}", f"pos_sim_{key}", ".6f") for label, key in (
-            ("T0_025", "t0_025"), ("T025_050", "t025_050"),
-            ("T050_075", "t050_075"), ("T075_100", "t075_100"))),
-        *((f"Count_{label}", f"count_{key}", "d") for label, key in (
-            ("T0_025", "t0_025"), ("T025_050", "t025_050"),
-            ("T050_075", "t050_075"), ("T075_100", "t075_100"))),
-        # Sampling, optimization, and system health
+        ("Loss_S1", "loss_s1", ".6f"),
+        ("Loss_S2", "loss_s2", ".6f"),
+        ("Loss_S4", "loss_s4", ".6f"),
+        ("Loss_S8", "loss_s8", ".6f"),
+        ("Loss_S16", "loss_s16", ".6f"),
+        ("Pos_Sim_S1", "pos_sim_s1", ".6f"),
+        ("Pos_Sim_S2", "pos_sim_s2", ".6f"),
+        ("Pos_Sim_S4", "pos_sim_s4", ".6f"),
+        ("Pos_Sim_S8", "pos_sim_s8", ".6f"),
+        ("Pos_Sim_S16", "pos_sim_s16", ".6f"),
+        ("Candidate_Acc_S1", "candidate_acc_s1", ".6f"),
+        ("Candidate_Acc_S2", "candidate_acc_s2", ".6f"),
+        ("Candidate_Acc_S4", "candidate_acc_s4", ".6f"),
+        ("Candidate_Acc_S8", "candidate_acc_s8", ".6f"),
+        ("Candidate_Acc_S16", "candidate_acc_s16", ".6f"),
         ("WorldLens_Samples", "worldlens_sample_count", "d"),
-        *(("Paired_" + name, "paired_" + key, ".6f") for name, key in (
-            ("Hard_Count", "hard_count"), ("Cross_Count", "cross_count"),
-            ("Hard_Acc", "hard_acc"), ("Hard_Margin", "hard_margin"),
-            ("Hard_Probability", "hard_probability"),
-            ("Cross_Probability", "cross_probability"),
-            ("Positive_Probability", "positive_probability"),
-            ("Candidate_Acc", "candidate_acc"), ("World_Path_Count", "world_path_count"),
-            ("Distance_Over_L", "distance_over_l"))),
-        # Episode-balanced family-resolved competition (V7.11 monitoring)
-        *((name, key, ".6f") for name, key in EB_FAMILY_METRICS),
-        ("Episode_Balanced_Mode", "episode_balanced_mode", "d"),
-        ("WorldLens_Sampled_Anchors", "worldlens_sampled_anchor_count", "d"),
-        ("WorldLens_Encoded_Anchors", "worldlens_encoded_anchor_count", "d"),
+        ("Positive_Probability", "positive_probability", ".6f"),
+        ("Same_Episode_Probability", "same_episode_probability", ".6f"),
+        ("Cross_Episode_Probability", "cross_episode_probability", ".6f"),
+        ("Same_Episode_Prob_Per_Candidate", "same_episode_probability_per_candidate", ".6f"),
+        ("Cross_Episode_Prob_Per_Candidate", "cross_episode_probability_per_candidate", ".6f"),
+        ("Same_Episode_Mass_Fraction", "same_episode_mass_fraction", ".6f"),
+        ("Same_Episode_Mass_Uniform", "same_episode_mass_uniform", ".6f"),
+        ("Hardest_Is_Same_Episode", "hardest_is_same_episode", ".6f"),
+        ("Same_Episode_Acc", "same_episode_acc", ".6f"),
+        ("Cross_Episode_Acc", "cross_episode_acc", ".6f"),
+        ("Same_Episode_Margin", "same_episode_margin", ".6f"),
+        ("Cross_Episode_Margin", "cross_episode_margin", ".6f"),
+        ("Same_Episode_Distance_Over_L", "same_episode_distance_over_l", ".6f"),
+        ("Same_Episode_Distance_Over_L_Min", "same_episode_distance_over_l_min", ".6f"),
+        ("Same_Task_Cross_Fraction", "same_task_cross_fraction", ".6f"),
+        ("Same_Task_Cross_Acc", "same_task_cross_acc", ".6f"),
+        ("Cross_Task_Cross_Acc", "cross_task_cross_acc", ".6f"),
+        ("Same_Task_Cross_Prob_Per_Candidate", "same_task_cross_probability_per_candidate", ".6f"),
+        ("Cross_Task_Cross_Prob_Per_Candidate", "cross_task_cross_probability_per_candidate", ".6f"),
+        ("EB_World_Path_Count", "episode_balanced_world_path_count", ".6f"),
+        ("Same_Episode_Acc_Near", "same_episode_acc_near", ".6f"),
+        ("Same_Episode_Acc_Mid", "same_episode_acc_mid", ".6f"),
+        ("Same_Episode_Acc_Far", "same_episode_acc_far", ".6f"),
+        ("Same_Episode_Band_Fraction_Near", "same_episode_band_fraction_near", ".6f"),
+        ("Same_Episode_Band_Fraction_Mid", "same_episode_band_fraction_mid", ".6f"),
+        ("Same_Episode_Band_Fraction_Far", "same_episode_band_fraction_far", ".6f"),
+        ("Same_Episode_Mass_Fraction_S1", "same_episode_mass_fraction_s1", ".6f"),
+        ("Hardest_Is_Same_Episode_S1", "hardest_is_same_episode_s1", ".6f"),
+        ("Same_Episode_Acc_S1", "same_episode_acc_s1", ".6f"),
+        ("Cross_Episode_Acc_S1", "cross_episode_acc_s1", ".6f"),
+        ("Same_Episode_Mass_Fraction_S2", "same_episode_mass_fraction_s2", ".6f"),
+        ("Hardest_Is_Same_Episode_S2", "hardest_is_same_episode_s2", ".6f"),
+        ("Same_Episode_Acc_S2", "same_episode_acc_s2", ".6f"),
+        ("Cross_Episode_Acc_S2", "cross_episode_acc_s2", ".6f"),
+        ("Same_Episode_Mass_Fraction_S4", "same_episode_mass_fraction_s4", ".6f"),
+        ("Hardest_Is_Same_Episode_S4", "hardest_is_same_episode_s4", ".6f"),
+        ("Same_Episode_Acc_S4", "same_episode_acc_s4", ".6f"),
+        ("Cross_Episode_Acc_S4", "cross_episode_acc_s4", ".6f"),
+        ("Same_Episode_Mass_Fraction_S8", "same_episode_mass_fraction_s8", ".6f"),
+        ("Hardest_Is_Same_Episode_S8", "hardest_is_same_episode_s8", ".6f"),
+        ("Same_Episode_Acc_S8", "same_episode_acc_s8", ".6f"),
+        ("Cross_Episode_Acc_S8", "cross_episode_acc_s8", ".6f"),
+        ("Same_Episode_Mass_Fraction_S16", "same_episode_mass_fraction_s16", ".6f"),
+        ("Hardest_Is_Same_Episode_S16", "hardest_is_same_episode_s16", ".6f"),
+        ("Same_Episode_Acc_S16", "same_episode_acc_s16", ".6f"),
+        ("Cross_Episode_Acc_S16", "cross_episode_acc_s16", ".6f"),
         ("WorldLens_Scored_Anchors", "worldlens_scored_anchor_count", "d"),
         ("WorldLens_No_Negative_Anchors", "worldlens_no_negative_anchor_count", "d"),
         ("WorldLens_No_Same_Episode", "worldlens_no_same_episode_count", "d"),
@@ -333,159 +148,102 @@ class LossLogger:
         ("Cross_Episode_Negative_Max", "cross_episode_negative_max", "d"),
         ("Negative_Candidate_Count", "negative_candidate_count", ".6f"),
         ("Negative_Candidate_Availability", "negative_candidate_availability", ".6f"),
-        ("Order_Negatives", "worldlens_order_negative_count", "d"),
-        ("WorldLens_Coverage_Pos_1_8", "worldlens_coverage_pos_1_8", ".6f"),
-        ("WorldLens_Coverage_Pos_9_16", "worldlens_coverage_pos_9_16", ".6f"),
-        ("WorldLens_Coverage_Pos_17_24", "worldlens_coverage_pos_17_24", ".6f"),
-        ("WorldLens_Coverage_Pos_25_31", "worldlens_coverage_pos_25_31", ".6f"),
         ("WorldLens_Position_Mean", "worldlens_position_mean", ".4f"),
         ("WorldLens_Position_Min", "worldlens_position_min", ".0f"),
         ("WorldLens_Position_Max", "worldlens_position_max", ".0f"),
-        ("WorldLens_Executed_Horizon_Ratio", "worldlens_executed_horizon_ratio", ".6f"),
         ("WorldLens_Executed_Path_Ratio", "worldlens_executed_path_ratio", ".6f"),
         ("Loss_WorldLens_Executed", "loss_worldlens_executed", ".6f"),
         ("Loss_WorldLens_Tail", "loss_worldlens_tail", ".6f"),
-        ("Pos_Sim_Executed", "pos_sim_executed", ".6f"),
-        ("Pos_Sim_Tail", "pos_sim_tail", ".6f"),
         ("Candidate_Acc_Executed", "candidate_acc_executed", ".6f"),
         ("Candidate_Acc_Tail", "candidate_acc_tail", ".6f"),
-        ("Local_Margin_Executed", "local_margin_executed", ".6f"),
-        ("Local_Margin_Tail", "local_margin_tail", ".6f"),
-        ("Order_Margin_Executed", "order_margin_executed", ".6f"),
-        ("Order_Margin_Tail", "order_margin_tail", ".6f"),
-        ("Negative_Distance_Over_L", "negative_distance_over_l", ".6f"),
-        ("Far_Negative_Distance_Over_L", "far_negative_distance_over_l", ".6f"),
-        ("Local_Negative_Fallback_Rate", "local_negative_fallback_rate", ".6f"),
-        ("Dropped_Pair_Rate", "dropped_pair_rate", ".6f"),
         ("Scale_Mean", "worldlens_scale_mean", ".4f"),
         ("Scale_Min", "worldlens_scale_min", ".0f"),
         ("Scale_Max", "worldlens_scale_max", ".0f"),
-        *((f"Scale_{scale}_Count", f"worldlens_scale_{scale}_count", "d")
-          for scale in (1, 2, 4, 8, 16)),
+        ("Scale_1_Count", "worldlens_scale_1_count", "d"),
+        ("Scale_2_Count", "worldlens_scale_2_count", "d"),
+        ("Scale_4_Count", "worldlens_scale_4_count", "d"),
+        ("Scale_8_Count", "worldlens_scale_8_count", "d"),
+        ("Scale_16_Count", "worldlens_scale_16_count", "d"),
         ("LR", "learning_rate", ".8e"),
         ("QFormer_LR", "qformer_learning_rate", ".8e"),
         ("Grad_Norm", "grad_norm", ".6f"),
         ("Grad_Norm_WorldLens_Branch", "worldlens_branch_grad_norm", ".6f"),
         ("QFormer_Grad_Norm", "qformer_grad_norm", ".6f"),
         ("Action_Projector_Grad_Norm", "action_projector_grad_norm", ".6f"),
-        ("QFormer_ActionProjector_Grad_Ratio",
-         "qformer_action_projector_grad_ratio", ".6f"),
+        ("QFormer_ActionProjector_Grad_Ratio", "qformer_action_projector_grad_ratio", ".6f"),
         ("QFormer_Param_Norm", "qformer_param_norm", ".6f"),
         ("QFormer_Update_Norm", "qformer_update_norm", ".6f"),
         ("QFormer_Update_Ratio", "qformer_update_ratio", ".8e"),
-        ("QFormer_Changed_Element_Fraction",
-         "qformer_changed_element_fraction", ".6f"),
+        ("QFormer_Changed_Element_Fraction", "qformer_changed_element_fraction", ".6f"),
         ("Action_Projector_Param_Norm", "action_projector_param_norm", ".6f"),
         ("Action_Projector_Update_Norm", "action_projector_update_norm", ".6f"),
         ("Action_Projector_Update_Ratio", "action_projector_update_ratio", ".8e"),
-        ("Action_Projector_Changed_Element_Fraction",
-         "action_projector_changed_element_fraction", ".6f"),
-        ("QFormer_ActionProjector_Update_Ratio",
-         "qformer_action_projector_update_ratio", ".6f"),
+        ("Action_Projector_Changed_Element_Fraction", "action_projector_changed_element_fraction", ".6f"),
+        ("QFormer_ActionProjector_Update_Ratio", "qformer_action_projector_update_ratio", ".6f"),
         ("Grad_Cos_Shared", "grad_cos_shared", ".6f"),
         ("Grad_Norm_Base_Shared", "grad_norm_base_shared", ".6f"),
         ("Grad_Norm_WorldLens_Shared", "grad_norm_worldlens_shared", ".6f"),
         ("Weighted_Grad_Ratio", "weighted_grad_ratio", ".6f"),
-        *((f"Grad_Cos_{label}", f"grad_cos_{key}", ".6f")
-          for label, key in (("Input", "input"), ("B1_4", "b1_4"),
-                             ("B5_8", "b5_8"), ("B9_10", "b9_10"),
-                             ("B11_12", "b11_12"))),
-        *((f"Grad_Norm_Base_{label}", f"grad_norm_base_{key}", ".6f")
-          for label, key in (("Input", "input"), ("B1_4", "b1_4"),
-                             ("B5_8", "b5_8"), ("B9_10", "b9_10"),
-                             ("B11_12", "b11_12"))),
-        *((f"Grad_Norm_WorldLens_{label}", f"grad_norm_worldlens_{key}", ".6f")
-          for label, key in (("Input", "input"), ("B1_4", "b1_4"),
-                             ("B5_8", "b5_8"), ("B9_10", "b9_10"),
-                             ("B11_12", "b11_12"))),
-        *((f"Weighted_Grad_Ratio_{label}", f"weighted_grad_ratio_{key}", ".6f")
-          for label, key in (("Input", "input"), ("B1_4", "b1_4"),
-                             ("B5_8", "b5_8"), ("B9_10", "b9_10"),
-                             ("B11_12", "b11_12"))),
+        ("Grad_Cos_Input", "grad_cos_input", ".6f"),
+        ("Grad_Cos_B1_4", "grad_cos_b1_4", ".6f"),
+        ("Grad_Cos_B5_8", "grad_cos_b5_8", ".6f"),
+        ("Grad_Cos_B9_10", "grad_cos_b9_10", ".6f"),
+        ("Grad_Cos_B11_12", "grad_cos_b11_12", ".6f"),
+        ("Grad_Norm_Base_Input", "grad_norm_base_input", ".6f"),
+        ("Grad_Norm_Base_B1_4", "grad_norm_base_b1_4", ".6f"),
+        ("Grad_Norm_Base_B5_8", "grad_norm_base_b5_8", ".6f"),
+        ("Grad_Norm_Base_B9_10", "grad_norm_base_b9_10", ".6f"),
+        ("Grad_Norm_Base_B11_12", "grad_norm_base_b11_12", ".6f"),
+        ("Grad_Norm_WorldLens_Input", "grad_norm_worldlens_input", ".6f"),
+        ("Grad_Norm_WorldLens_B1_4", "grad_norm_worldlens_b1_4", ".6f"),
+        ("Grad_Norm_WorldLens_B5_8", "grad_norm_worldlens_b5_8", ".6f"),
+        ("Grad_Norm_WorldLens_B9_10", "grad_norm_worldlens_b9_10", ".6f"),
+        ("Grad_Norm_WorldLens_B11_12", "grad_norm_worldlens_b11_12", ".6f"),
+        ("Weighted_Grad_Ratio_Input", "weighted_grad_ratio_input", ".6f"),
+        ("Weighted_Grad_Ratio_B1_4", "weighted_grad_ratio_b1_4", ".6f"),
+        ("Weighted_Grad_Ratio_B5_8", "weighted_grad_ratio_b5_8", ".6f"),
+        ("Weighted_Grad_Ratio_B9_10", "weighted_grad_ratio_b9_10", ".6f"),
+        ("Weighted_Grad_Ratio_B11_12", "weighted_grad_ratio_b11_12", ".6f"),
         ("Update_Time_s", "update_time_s", ".4f"),
         ("Data_Time_s", "data_time_s", ".4f"),
         ("GPU_Peak_Allocated_GB", "gpu_peak_allocated_gb", ".4f"),
         ("GPU_Peak_Reserved_GB", "gpu_peak_reserved_gb", ".4f"),
     )
 
+    # Keys that are absent on steps without WorldLens anchors / grad diagnostics log NaN, not 0.
     NAN_DEFAULT_KEYS = {
-        *(key for _, key in EB_FAMILY_METRICS),
-        "state_endpoint_error", "order_signature_distance", "order_equivalent_fraction",
-        "batch_candidate_count", "same_task_batch_candidate_count",
-        "negative_candidate_count", "batch_margin", "batch_acc",
-        "hardest_batch_fraction", "hardest_same_task_fraction",
-        "same_task_negative_sim", "cross_task_negative_sim", "task_shortcut_gap",
-        "temporal_negative_sim", "temporal_margin", "temporal_acc",
-        "order_acc", "candidate_acc", "positive_temporal_world_sim",
-        "positive_far_world_sim", "cross_task_family_sim", "cross_task_margin",
-        "cross_task_acc", "far_negative_sim", "far_margin", "far_acc",
-        "block_swap_sim", "block_swap_margin", "block_swap_acc",
-        "derangement_sim", "derangement_margin", "derangement_acc",
-        "order_family_sim", "average_negative_family_count",
-        "hardest_cross_task_fraction", "hardest_local_fraction",
-        "hardest_far_fraction", "hardest_order_fraction",
-        "negative_distance_over_l", "local_negative_fallback_rate",
-        "far_negative_distance_over_l", "dropped_pair_rate",
-        "loss_worldlens_executed", "loss_worldlens_tail", "pos_sim_executed",
-        "pos_sim_tail", "candidate_acc_executed", "candidate_acc_tail",
-        "local_margin_executed", "local_margin_tail",
-        "order_margin_executed", "order_margin_tail",
-        "arm_state_distance", "arm_change_distance", "arm_action_distance",
-        "gripper_state_distance",
-        "gripper_change_distance", "raw_combined_action_distance",
-        "combined_action_distance", "calibrated_arm_action_distance",
-        "calibrated_arm_state_action_distance",
-        "calibrated_arm_change_action_distance",
-        "calibrated_gripper_state_action_distance",
-        "calibrated_gripper_change_action_distance",
-        "action_distance_arm_state_contribution_fraction",
-        "action_distance_arm_change_contribution_fraction",
-        "action_distance_gripper_state_contribution_fraction",
-        "action_distance_gripper_change_contribution_fraction",
-        "cross_task_neg_weight_mean", "local_neg_weight_mean",
-        "far_neg_weight_mean", "cross_task_neg_weight_below_0_5",
-        "local_neg_weight_below_0_5", "far_neg_weight_below_0_5",
-        "effective_negative_mass", "raw_candidate_acc", "weighted_candidate_acc",
-        *(f"action_distance_{family}_median_s{scale}"
-          for family in ("cross", "local", "far") for scale in (1, 2, 4, 8, 16)),
-        *(f"action_distance_aggregate_s{scale}" for scale in (1, 2, 4, 8, 16)),
-        *(f"action_distance_beta_s{scale}" for scale in (1, 2, 4, 8, 16)),
-        *(f"action_component_beta_{component}_s{scale}"
-          for component in ("arm_state", "arm_change", "gripper_state",
-                            "gripper_change")
-          for scale in (1, 2, 4, 8, 16)),
-        *(f"{kind}_{family}_{metric}"
-          for kind in ("raw", "weighted")
-          for family in ("cross_task", "local", "far") for metric in ("margin", "acc")),
-        *(f"{kind}_hardest_{family}_fraction"
-          for kind in ("raw", "weighted")
-          for family in ("cross_task", "local", "far", "order")),
-        "raw_input_norm_norm_corr", "raw_world_residual_norm_corr",
-        "grad_cos_shared", "grad_norm_base_shared", "grad_norm_worldlens_shared",
-        "weighted_grad_ratio",
-        "qformer_grad_norm", "action_projector_grad_norm",
-        "qformer_action_projector_grad_ratio", "qformer_param_norm",
-        "qformer_update_norm", "qformer_update_ratio",
-        "qformer_changed_element_fraction",
-        "action_projector_param_norm", "action_projector_update_norm",
-        "action_projector_update_ratio",
-        "action_projector_changed_element_fraction",
-        "qformer_action_projector_update_ratio",
-        *(f"grad_cos_{key}" for key in ("input", "b1_4", "b5_8", "b9_10", "b11_12")),
-        *(f"grad_norm_base_{key}" for key in ("input", "b1_4", "b5_8", "b9_10", "b11_12")),
-        *(f"grad_norm_worldlens_{key}" for key in ("input", "b1_4", "b5_8", "b9_10", "b11_12")),
-        *(f"weighted_grad_ratio_{key}" for key in ("input", "b1_4", "b5_8", "b9_10", "b11_12")),
-        *(f"action_logsig_l2_l1_ratio_s{scale}" for scale in (2, 4, 8, 16)),
-        *(f"world_logsig_l2_l1_ratio_s{scale}" for scale in (2, 4, 8, 16)),
-        *(f"temporal_negative_sim_s{scale}" for scale in (1, 2, 4, 8, 16)),
-        *(f"temporal_margin_s{scale}" for scale in (1, 2, 4, 8, 16)),
-        *(f"temporal_acc_s{scale}" for scale in (1, 2, 4, 8, 16)),
-        *(f"order_acc_s{scale}" for scale in (1, 2, 4, 8, 16)),
-        *(f"candidate_acc_s{scale}" for scale in (1, 2, 4, 8, 16)),
-        *(f"far_margin_s{scale}" for scale in (1, 2, 4, 8, 16)),
-        *(f"cross_task_margin_s{scale}" for scale in (1, 2, 4, 8, 16)),
-        *(f"block_swap_margin_s{scale}" for scale in (1, 2, 4, 8, 16)),
-        *(f"derangement_margin_s{scale}" for scale in (1, 2, 4, 8, 16)),
+        "action_projector_changed_element_fraction", "action_projector_grad_norm", "action_projector_param_norm",
+        "action_projector_update_norm", "action_projector_update_ratio", "candidate_acc",
+        "candidate_acc_executed", "candidate_acc_s1", "candidate_acc_s16",
+        "candidate_acc_s2", "candidate_acc_s4", "candidate_acc_s8",
+        "candidate_acc_tail", "cross_episode_acc", "cross_episode_acc_s1",
+        "cross_episode_acc_s16", "cross_episode_acc_s2", "cross_episode_acc_s4",
+        "cross_episode_acc_s8", "cross_episode_margin", "cross_episode_probability",
+        "cross_episode_probability_per_candidate", "cross_task_cross_acc", "cross_task_cross_probability_per_candidate",
+        "episode_balanced_world_path_count", "grad_cos_b11_12", "grad_cos_b1_4",
+        "grad_cos_b5_8", "grad_cos_b9_10", "grad_cos_input",
+        "grad_cos_shared", "grad_norm_base_b11_12", "grad_norm_base_b1_4",
+        "grad_norm_base_b5_8", "grad_norm_base_b9_10", "grad_norm_base_input",
+        "grad_norm_base_shared", "grad_norm_worldlens_b11_12", "grad_norm_worldlens_b1_4",
+        "grad_norm_worldlens_b5_8", "grad_norm_worldlens_b9_10", "grad_norm_worldlens_input",
+        "grad_norm_worldlens_shared", "hardest_is_same_episode", "hardest_is_same_episode_s1",
+        "hardest_is_same_episode_s16", "hardest_is_same_episode_s2", "hardest_is_same_episode_s4",
+        "hardest_is_same_episode_s8", "loss_worldlens_executed", "loss_worldlens_tail",
+        "negative_candidate_count", "positive_probability", "qformer_action_projector_grad_ratio",
+        "qformer_action_projector_update_ratio", "qformer_changed_element_fraction", "qformer_grad_norm",
+        "qformer_param_norm", "qformer_update_norm", "qformer_update_ratio",
+        "same_episode_acc", "same_episode_acc_far", "same_episode_acc_mid",
+        "same_episode_acc_near", "same_episode_acc_s1", "same_episode_acc_s16",
+        "same_episode_acc_s2", "same_episode_acc_s4", "same_episode_acc_s8",
+        "same_episode_band_fraction_far", "same_episode_band_fraction_mid", "same_episode_band_fraction_near",
+        "same_episode_distance_over_l", "same_episode_distance_over_l_min", "same_episode_margin",
+        "same_episode_mass_fraction", "same_episode_mass_fraction_s1", "same_episode_mass_fraction_s16",
+        "same_episode_mass_fraction_s2", "same_episode_mass_fraction_s4", "same_episode_mass_fraction_s8",
+        "same_episode_mass_uniform", "same_episode_probability", "same_episode_probability_per_candidate",
+        "same_task_cross_acc", "same_task_cross_fraction", "same_task_cross_probability_per_candidate",
+        "state_endpoint_error", "weighted_grad_ratio", "weighted_grad_ratio_b11_12",
+        "weighted_grad_ratio_b1_4", "weighted_grad_ratio_b5_8", "weighted_grad_ratio_b9_10",
+        "weighted_grad_ratio_input",
     }
 
     def __init__(self, log_dir="log/loss"):
@@ -524,12 +282,6 @@ def build_train_config_from_yaml(cfg):
         'use_worldlens': worldlens.get('enabled', False) if worldlens else False,
         'lambda_worldlens': t.get('lambda_worldlens', 0.0),
         'worldlens_temperature': t.get('worldlens_temperature', 0.07),
-        'worldlens_order_negative': t.get('worldlens_order_negative', True),
-        'worldlens_negative_mode': t.get('worldlens_negative_mode', 'batch'),
-        'worldlens_action_similarity_weighting': t.get(
-            'worldlens_action_similarity_weighting', False),
-        'worldlens_action_component_calibration': t.get(
-            'worldlens_action_component_calibration', False),
         'action_execution_horizon': cfg.common.get('action_execution_horizon', 16),
     }
 
@@ -659,59 +411,18 @@ def should_run_worldlens_grad_diagnostics(next_global_step, is_update_boundary,
             and next_global_step % interval == 0)
 
 
-def compute_worldlens_weight(next_global_step, peak_weight, warmup_steps,
-                        schedule="constant", min_weight=0.0,
-                        decay_start_step=None, total_steps=None):
-    """Return the resume-safe WorldLens weight and its numeric schedule phase.
+def compute_worldlens_weight(next_global_step, peak_weight, warmup_steps):
+    """Return the resume-safe WorldLens weight and its phase (0=warmup, 1=constant).
 
-    Phases are 0=warmup, 1=peak/constant, and 2=reduced.  The function uses
-    optimizer-step indices, so restoring ``global_step`` also restores the
-    exact weight schedule without storing additional mutable state.
+    Uses optimizer-step indices, so restoring global_step restores the schedule.
     """
     if next_global_step <= 0:
         raise ValueError(
             f"next_global_step must be positive, got {next_global_step}")
     if peak_weight < 0.0:
         raise ValueError(f"peak_weight must be non-negative, got {peak_weight}")
-    if schedule not in {"constant", "step", "cosine"}:
-        raise ValueError(
-            "worldlens_weight_schedule must be constant, step, or cosine, "
-            f"got {schedule}")
-
     if warmup_steps > 0 and next_global_step <= warmup_steps:
-        return (
-            peak_weight * float(next_global_step) / float(warmup_steps),
-            0,
-        )
-
-    if schedule == "step":
-        if decay_start_step is None or decay_start_step <= 0:
-            raise ValueError(
-                "decay_start_step must be positive for the step schedule")
-        if next_global_step > decay_start_step:
-            return min_weight, 2
-
-    if schedule == "cosine":
-        if decay_start_step is None or decay_start_step < 0:
-            raise ValueError(
-                "decay_start_step must be non-negative for the cosine schedule")
-        if total_steps is None or total_steps <= decay_start_step:
-            raise ValueError(
-                "total_steps must be greater than decay_start_step for the "
-                "cosine schedule")
-        if next_global_step > total_steps:
-            return min_weight, 2
-        if next_global_step > decay_start_step:
-            progress = (
-                float(next_global_step - decay_start_step)
-                / float(total_steps - decay_start_step)
-            )
-            cosine_factor = 0.5 * (1.0 + math.cos(math.pi * progress))
-            return (
-                min_weight + (peak_weight - min_weight) * cosine_factor,
-                2,
-            )
-
+        return peak_weight * float(next_global_step) / float(warmup_steps), 0
     return peak_weight, 1
 
 
@@ -835,11 +546,9 @@ def compute_shared_gradient_diagnostics(loss_base, loss_worldlens, parameters,
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="VLA Training Script (DINOv3) - two-stage LR version")
-    parser.add_argument("--config", type=str, default="./configs/robotwin_all.yaml",
-                        help="Path to config file")
-    parser.add_argument("--norm_stats_path", type=str, 
-                        default="./utils/stat-500-all.json",
-                        help="Path to normalization stats")
+    parser.add_argument("--config", type=str, required=True, help="Path to config file")
+    parser.add_argument("--norm_stats_path", type=str, required=True,
+                        help="LiLa normalization stats (written by utils/build_robotwin_subset.py)")
     parser.add_argument("--save_dir", type=str, default="./checkpoints_vla",
                         help="Directory to save checkpoints")
     parser.add_argument("--resume", type=str, default=None,
@@ -911,11 +620,6 @@ if __name__ == "__main__":
     use_worldlens = bool(worldlens_cfg.get('enabled', False)) if worldlens_cfg else False
     lambda_worldlens_max = float(config.training.get('lambda_worldlens', 0.0))
     worldlens_warmup_ratio = float(config.training.get('worldlens_warmup_ratio', 0.0))
-    worldlens_weight_schedule = str(
-        config.training.get('worldlens_weight_schedule', 'constant')).lower()
-    worldlens_min_weight = float(config.training.get('worldlens_min_weight', 0.0))
-    worldlens_decay_start_ratio = float(
-        config.training.get('worldlens_decay_start_ratio', 1.0))
     worldlens_grad_diagnostics_interval = int(
         config.training.get('worldlens_grad_diagnostics_interval', 0))
     worldlens_qformer_lr_scale = float(
@@ -930,46 +634,15 @@ if __name__ == "__main__":
         raise ValueError(
             "worldlens_qformer_lr_scale must be positive, got "
             f"{worldlens_qformer_lr_scale}")
-    if worldlens_weight_schedule not in {'constant', 'step', 'cosine'}:
-        raise ValueError(
-            "worldlens_weight_schedule must be constant, step, or cosine, got "
-            f"{worldlens_weight_schedule}")
-    if not 0.0 <= worldlens_min_weight <= lambda_worldlens_max:
-        raise ValueError(
-            "worldlens_min_weight must be in [0, lambda_worldlens], got "
-            f"{worldlens_min_weight} for lambda_worldlens={lambda_worldlens_max}")
-    if not 0.0 <= worldlens_decay_start_ratio <= 1.0:
-        raise ValueError(
-            "worldlens_decay_start_ratio must be in [0,1], got "
-            f"{worldlens_decay_start_ratio}")
-    if (worldlens_weight_schedule == 'step'
-            and worldlens_decay_start_ratio <= worldlens_warmup_ratio):
-        raise ValueError(
-            "step schedule must begin after warmup: "
-            f"decay_start_ratio={worldlens_decay_start_ratio}, "
-            f"warmup_ratio={worldlens_warmup_ratio}")
-    if (worldlens_weight_schedule == 'cosine'
-            and worldlens_decay_start_ratio < worldlens_warmup_ratio):
-        raise ValueError(
-            "cosine decay must begin at or after warmup: "
-            f"decay_start_ratio={worldlens_decay_start_ratio}, "
-            f"warmup_ratio={worldlens_warmup_ratio}")
     if use_worldlens:
         logger.info(
             f"WorldLens: lambda={lambda_worldlens_max}, warmup_ratio={worldlens_warmup_ratio}, "
-            f"weight_schedule={worldlens_weight_schedule}, "
-            f"min_weight={worldlens_min_weight}, "
-            f"decay_start_ratio={worldlens_decay_start_ratio}, "
-            f"action_tap={worldlens_cfg.get('action_target_layer', 'final')}, "
             f"temperature={config.training.worldlens_temperature}, "
             f"scales={list(config.training.worldlens_scales)}, "
             f"sample_ratio={config.training.worldlens_sample_ratio}, "
-            f"sampling_balance={config.training.get('worldlens_sampling_balance', 'none')}, "
-            f"negative_mode={config.training.get('worldlens_negative_mode', 'batch')}, "
-            f"negative_radius=min("
-            f"{config.training.get('worldlens_negative_window_multiplier', 4)}L, "
-            f"{config.training.get('worldlens_negative_window_max', 32)}), "
-            f"order_negative={config.training.worldlens_order_negative}, "
+            f"same_episode_negatives={config.training.worldlens_num_same_episode_negatives}, "
+            f"cross_episode_negatives={config.training.worldlens_num_cross_episode_negatives}, "
+            f"exclusion={config.training.worldlens_negative_exclusion_multiplier}L, "
             f"qformer_lr_scale={worldlens_qformer_lr_scale}, "
             f"grad_diagnostics_every={worldlens_grad_diagnostics_interval} steps")
 
@@ -981,18 +654,11 @@ if __name__ == "__main__":
     data_generator = torch.Generator()
     data_generator.manual_seed(seed)
     worldlens_batch_sampler = None
-    if (use_worldlens
-            and str(config.training.get('worldlens_scale_sampling', 'uniform'))
-            == 'batch_uniform'):
-        if config.training.get('worldlens_negative_mode') == 'paired_batch':
-            from dataloader.worldlens_paired import WorldLensPairedBatchSampler
-            worldlens_batch_sampler = WorldLensPairedBatchSampler(
-                train_dataset, batch_size, tuple(config.training.worldlens_scales),
-                seed=seed, drop_last=True)
-        else:
-            worldlens_batch_sampler = WorldLensBatchScaleBatchSampler(
-                len(train_dataset), batch_size,
-                tuple(config.training.worldlens_scales), seed=seed, drop_last=True)
+    if use_worldlens:
+        # One WorldLens scale per batch, drawn in the main process.
+        worldlens_batch_sampler = WorldLensBatchScaleBatchSampler(
+            len(train_dataset), batch_size,
+            tuple(config.training.worldlens_scales), seed=seed, drop_last=True)
         train_dataloader = DataLoader(
             train_dataset,
             batch_sampler=worldlens_batch_sampler,
@@ -1091,15 +757,9 @@ if __name__ == "__main__":
     ]
     if use_worldlens and not worldlens_branch_parameters:
         raise RuntimeError("WorldLens is enabled but no worldlens_* trainable parameters were found")
-    film_parameters = [
-        parameter for name, parameter in action_model.named_parameters()
-        if name.startswith("worldlens_world_encoder.film.")
-    ]
     worldlens_gradient_parameter_groups = build_worldlens_gradient_parameter_groups(action_model)
 
     worldlens_warmup_steps = int(round(total_optimizer_steps * worldlens_warmup_ratio))
-    worldlens_decay_start_step = int(round(
-        total_optimizer_steps * worldlens_decay_start_ratio))
 
     logger.info(
         f"Optimizer LR groups: base={optimizer.param_groups[0]['lr']:.2e}, "
@@ -1109,7 +769,6 @@ if __name__ == "__main__":
     if use_worldlens:
         logger.info(
             f"WorldLens lambda schedule: warmup={worldlens_warmup_steps}, "
-            f"decay_start={worldlens_decay_start_step}, "
             f"total={total_optimizer_steps} optimizer steps")
 
     # =========================================================================
@@ -1150,23 +809,15 @@ if __name__ == "__main__":
                 if isinstance(v, torch.Tensor):
                     state[k] = v.to(device)
 
-        if 'scheduler_state_dict' in ckpt:
-            scheduler.load_state_dict(ckpt['scheduler_state_dict'])
-        else:
-            steps_done = ckpt['epoch'] * len(train_dataloader)
-            for _ in range(steps_done):
-                scheduler.step()
-            logger.warning("Old checkpoint without scheduler_state_dict; "
-                           "scheduler advanced manually (lr may drift slightly).")
+        scheduler.load_state_dict(ckpt['scheduler_state_dict'])
 
         start_epoch = ckpt['epoch']
-        global_step = ckpt.get('global_step',
-                               start_epoch * len(train_dataloader) // grad_accum_steps)
+        global_step = ckpt['global_step']
         if worldlens_batch_sampler is not None:
             sampler_state = ckpt.get('worldlens_batch_sampler_state')
             if sampler_state is None:
                 raise KeyError(
-                    "V5 batch_uniform resume requires worldlens_batch_sampler_state")
+                    "WorldLens resume requires worldlens_batch_sampler_state")
             worldlens_batch_sampler.load_state_dict(sampler_state)
         logger.info(f"Resumed at epoch={start_epoch}, global_step={global_step}, "
                     f"lr={optimizer.param_groups[0]['lr']:.2e}")
@@ -1198,7 +849,6 @@ if __name__ == "__main__":
         update_window_data_time = 0.0
         update_window_scales = []
         epoch_worldlens_task_counts = Counter()
-        epoch_action_similarity_audit = {}
         if torch.cuda.is_available():
             torch.cuda.reset_peak_memory_stats()
 
@@ -1214,12 +864,7 @@ if __name__ == "__main__":
             worldlens_weight, worldlens_weight_phase = compute_worldlens_weight(
                 global_step + 1,
                 lambda_worldlens_max,
-                worldlens_warmup_steps,
-                schedule=worldlens_weight_schedule,
-                min_weight=worldlens_min_weight,
-                decay_start_step=worldlens_decay_start_step,
-                total_steps=total_optimizer_steps,
-            )
+                worldlens_warmup_steps)
             if worldlens_weight_phase != previous_worldlens_weight_phase:
                 logger.info(
                     "WorldLens weight phase=%d at optimizer step %d: lambda=%.6f",
@@ -1230,37 +875,6 @@ if __name__ == "__main__":
                 loss = loss / grad_accum_steps
 
             worldlens_health.check(batch, info_dic)
-
-            for record in info_dic.pop('_action_similarity_audit', []):
-                task_name = str(record['task'])
-                scale = int(record['scale'])
-                for family in ('cross', 'local', 'far'):
-                    value = record.get(family)
-                    if value is None:
-                        continue
-                    key = (task_name, scale, family)
-                    aggregate = epoch_action_similarity_audit.setdefault(
-                        key, {'count': 0, 'distance_sum': 0.0,
-                              'raw_distance_sum': 0.0,
-                              'weight_sum': 0.0, 'below_half': 0,
-                              'arm_state_sum': 0.0, 'arm_change_sum': 0.0,
-                              'gripper_state_sum': 0.0,
-                              'gripper_change_sum': 0.0,
-                              'calibrated_arm_state_sum': 0.0,
-                              'calibrated_arm_change_sum': 0.0,
-                              'calibrated_gripper_state_sum': 0.0,
-                              'calibrated_gripper_change_sum': 0.0})
-                    aggregate['count'] += 1
-                    aggregate['distance_sum'] += float(value['distance'])
-                    aggregate['raw_distance_sum'] += float(
-                        value.get('raw_distance', value['distance']))
-                    aggregate['weight_sum'] += float(value['weight'])
-                    aggregate['below_half'] += int(value['weight'] < 0.5)
-                    for component in ('arm_state', 'arm_change',
-                                      'gripper_state', 'gripper_change'):
-                        aggregate[f'{component}_sum'] += float(value[component])
-                        aggregate[f'calibrated_{component}_sum'] += float(
-                            value.get(f'calibrated_{component}', value[component]))
 
             loss_base_tensor = info_dic.pop('_loss_base_tensor', None)
             loss_worldlens_tensor = info_dic.pop('_loss_worldlens_tensor', None)
@@ -1300,11 +914,6 @@ if __name__ == "__main__":
                     f"Non-finite training loss at epoch={epoch + 1}, step={step + 1}: {info_dic}")
 
             loss.backward()
-            if film_parameters and info_dic.get('worldlens_sample_count', 0):
-                if info_dic.get('film_context_count') != info_dic['worldlens_sample_count']:
-                    raise RuntimeError("FiLM context coverage does not match WorldLens supervision")
-                if any(parameter.grad is None for parameter in film_parameters):
-                    raise RuntimeError("FiLM is disconnected from the training loss")
 
             qformer_snapshot = None
             action_projector_snapshot = None
@@ -1329,7 +938,6 @@ if __name__ == "__main__":
 
             if (step + 1) % grad_accum_steps == 0:
                 worldlens_branch_grad_norm = parameter_grad_norm(worldlens_branch_parameters)
-                film_grad_norm = parameter_grad_norm(film_parameters)
                 grad_norm_tensor = torch.nn.utils.clip_grad_norm_(
                     action_model.parameters(), max_norm=grad_clip_norm)
                 grad_norm = float(grad_norm_tensor.detach().float().item())
@@ -1382,7 +990,6 @@ if __name__ == "__main__":
                     'qformer_learning_rate': current_qformer_lr,
                     'grad_norm': grad_norm,
                     'worldlens_branch_grad_norm': worldlens_branch_grad_norm,
-                    'film_grad_norm': film_grad_norm,
                     **grad_diagnostics,
                     'update_time_s': time.time() - update_window_start,
                     'data_time_s': update_window_data_time,
@@ -1419,37 +1026,20 @@ if __name__ == "__main__":
                             f"Lambda: {info_dic.get('lambda_worldlens', 0.0):.4f} "
                             f"PosSim: {info_dic.get('pos_sim', 0.0):.4f} "
                             f"NegSim: {info_dic.get('negative_sim', 0.0):.4f} "
-                            f"ShuffleSim: {info_dic.get('shuffle_sim', 0.0):.4f} "
-                            f"OrderMargin: {info_dic.get('order_margin', 0.0):.4f} "
                             f"WorldLens/Base: {info_dic.get('worldlens_base_ratio', 0.0):.3f} "
                             f"FlowExec: {info_dic.get('loss_flow_executed', float('nan')):.4f} "
-                            f"TapFinalCos: {info_dic.get('tap_final_cos', float('nan')):.3f} "
-                            f"TaskGap: {info_dic.get('task_shortcut_gap', float('nan')):.3f} "
-                            f"TempMargin: {info_dic.get('temporal_margin', float('nan')):.3f} "
-                            f"TempAcc: {info_dic.get('temporal_acc', float('nan')):.3f} "
-                            f"OrderAcc: {info_dic.get('order_acc', float('nan')):.3f} "
                             f"CandAcc: {info_dic.get('candidate_acc', float('nan')):.3f} "
-                            f"Margins[T/F/L/O]:"
-                            f"{info_dic.get('cross_task_margin', float('nan')):.2f}/"
-                            f"{info_dic.get('far_margin', float('nan')):.2f}/"
-                            f"{info_dic.get('temporal_margin', float('nan')):.2f}/"
-                            f"{info_dic.get('order_margin', float('nan')):.2f} "
-                            f"Hard[T/F/L/O]:"
-                            f"{info_dic.get('hardest_cross_task_fraction', float('nan')):.2f}/"
-                            f"{info_dic.get('hardest_far_fraction', float('nan')):.2f}/"
-                            f"{info_dic.get('hardest_local_fraction', float('nan')):.2f}/"
-                            f"{info_dic.get('hardest_order_fraction', float('nan')):.2f} "
+                            f"SameAcc/CrossAcc:"
+                            f"{info_dic.get('same_episode_acc', float('nan')):.2f}/"
+                            f"{info_dic.get('cross_episode_acc', float('nan')):.2f} "
                             f"Exec/TailAcc:"
                             f"{info_dic.get('candidate_acc_executed', float('nan')):.2f}/"
                             f"{info_dic.get('candidate_acc_tail', float('nan')):.2f} "
                             f"L2Energy[A/W]:"
                             f"{info_dic.get('action_logsig_l2_energy_fraction', float('nan')):.2f}/"
                             f"{info_dic.get('world_logsig_l2_energy_fraction', float('nan')):.2f} "
-                            f"Retrieval: {info_dic.get('retrieval_acc', 0.0):.3f} "
-                            f"RawChange: {info_dic.get('raw_change_norm', 0.0):.3f} "
                             f"WStd: {info_dic.get('world_residual_std', 0.0):.3f} "
                             f"AStd: {info_dic.get('action_residual_std', 0.0):.3f} "
-                            f"TMean: {info_dic.get('worldlens_t_mean', 0.0):.3f} "
                             f"Samples: {info_dic.get('worldlens_sample_count', 0)} "
                             f"ScaleCounts: "
                             f"1:{runtime_info['worldlens_scale_1_count']}/"
@@ -1504,8 +1094,6 @@ if __name__ == "__main__":
             nonzero_counts = list(sampling_counts.values())
             sampling_audit = {
                 'epoch': epoch + 1,
-                'sampling_balance': str(
-                    config.training.get('worldlens_sampling_balance', 'none')),
                 'total_worldlens_samples': sampling_total,
                 'task_counts': sampling_counts,
                 'task_fractions': sampling_fractions,
@@ -1524,42 +1112,6 @@ if __name__ == "__main__":
                 sampling_counts,
                 sampling_audit['max_min_count_ratio'],
             )
-
-        if epoch_action_similarity_audit:
-            nested_audit = {}
-            for (task_name, scale, family), values in sorted(
-                    epoch_action_similarity_audit.items()):
-                count = values['count']
-                nested_audit.setdefault(task_name, {}).setdefault(
-                    str(scale), {})[family] = {
-                        'count': count,
-                        'mean_distance': values['distance_sum'] / count,
-                        'mean_raw_distance': values['raw_distance_sum'] / count,
-                        'mean_weight': values['weight_sum'] / count,
-                        'weight_below_0_5_fraction': values['below_half'] / count,
-                        'mean_arm_state_distance': (
-                            values['arm_state_sum'] / count),
-                        'mean_arm_change_distance': (
-                            values['arm_change_sum'] / count),
-                        'mean_gripper_state_distance': (
-                            values['gripper_state_sum'] / count),
-                        'mean_gripper_change_distance': (
-                            values['gripper_change_sum'] / count),
-                        'mean_calibrated_arm_state_distance': (
-                            values['calibrated_arm_state_sum'] / count),
-                        'mean_calibrated_arm_change_distance': (
-                            values['calibrated_arm_change_sum'] / count),
-                        'mean_calibrated_gripper_state_distance': (
-                            values['calibrated_gripper_state_sum'] / count),
-                        'mean_calibrated_gripper_change_distance': (
-                            values['calibrated_gripper_change_sum'] / count),
-                    }
-            audit_path = os.path.join(
-                run_save_dir, 'log',
-                f'worldlens_action_similarity_epoch_{epoch + 1:03d}.json')
-            with open(audit_path, 'w', encoding='utf-8') as audit_file:
-                json.dump({'epoch': epoch + 1, 'task_scale_family': nested_audit},
-                          audit_file, indent=2, sort_keys=True)
 
         if not args.no_save and ((epoch + 1) % save_interval_epoch == 0 or (epoch + 1) == epochs):
             ckpt_name = (f"checkpoint_{checkpoint_tag}_epoch_{epoch+1}.pt"

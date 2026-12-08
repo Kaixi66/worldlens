@@ -26,7 +26,6 @@ import sys
 
 import h5py
 import numpy as np
-import torch
 
 # The pi0.5 port reuses the LiLa WorldLens dataset/sampler code (<repo>/lila) so that episodes, anchors and
 # negatives are sampled exactly as in the LiLa experiments.
@@ -35,9 +34,7 @@ WORLDLENS_LILA_ROOT = os.environ.get(
 if WORLDLENS_LILA_ROOT not in sys.path:
     sys.path.insert(0, WORLDLENS_LILA_ROOT)
 
-from dataloader.dataset import WorldLensBatchScaleBatchSampler  # noqa: E402
 from dataloader.dataset import RobotWinTaskDataset  # noqa: E402
-from dataloader.dataset import collate_fn as worldlens_collate_fn  # noqa: E402
 
 from openpi.worldlens.config import WorldLensConfig  # noqa: E402
 
@@ -54,7 +51,6 @@ WORLDLENS_ITEM_KEYS = {
     "evolution_observation_start",
     "same_episode_negative_starts",
     "same_episode_negative_pixel_values",
-    "worldlens_pair_dropped",
 }
 
 
@@ -64,7 +60,6 @@ class RoboTwinPi05Dataset(RobotWinTaskDataset):
         dataset_dir: str,
         *,
         action_horizon: int = 50,
-        task_set: str = "10",
         data_mode: str = "both",
         worldlens: WorldLensConfig | None = None,
         image_size: tuple[int, int] = (320, 240),
@@ -82,13 +77,9 @@ class RoboTwinPi05Dataset(RobotWinTaskDataset):
             },
             camera_names=list(CAMERAS),
             image_size=tuple(image_size),
-            task_set=task_set,
             use_worldlens=use_worldlens,
             worldlens_scales=list(worldlens.scales),
             worldlens_sample_ratio=worldlens.anchor_ratio,
-            worldlens_scale_sampling="batch_uniform",
-            worldlens_sampling_balance=worldlens.sampling_balance,
-            worldlens_negative_mode="episode_balanced",
             worldlens_num_same_episode_negatives=worldlens.num_same_episode_negatives,
             worldlens_negative_exclusion_multiplier=worldlens.negative_exclusion_multiplier,
         )
@@ -146,40 +137,3 @@ class RoboTwinPi05Dataset(RobotWinTaskDataset):
             pi_sample = self.pi_transform(pi_sample)
         worldlens = {k: v for k, v in item.items() if k in WORLDLENS_ITEM_KEYS}
         return {"pi": pi_sample, "worldlens": worldlens}
-
-
-class DistributedWorldLensBatchSampler(WorldLensBatchScaleBatchSampler):
-    """WorldLens batch-uniform scale sampler shared by all ranks.
-
-    Every rank draws the same global permutation and scale sequence (same seed) and keeps
-    its own slice of each global micro-batch, so ranks never duplicate samples and always
-    agree on the step's scale (required to pool WorldLens candidates across ranks).
-    """
-
-    def __init__(self, dataset_size, micro_batch, scales, *, rank=0, world_size=1, seed=0):
-        super().__init__(dataset_size, micro_batch * world_size, scales, seed=seed, drop_last=True)
-        self.micro_batch, self.rank = int(micro_batch), int(rank)
-
-    def __iter__(self):
-        for batch in super().__iter__():
-            yield batch[self.rank * self.micro_batch : (self.rank + 1) * self.micro_batch]
-
-
-def collate(items: list[dict]) -> dict:
-    pi = [it["pi"] for it in items]
-    pi_batch = _stack_tree(pi)
-    worldlens_batch = worldlens_collate_fn([it["worldlens"] for it in items])
-    return {"pi": pi_batch, "worldlens": worldlens_batch}
-
-
-def _stack_tree(items):
-    first = items[0]
-    if isinstance(first, dict):
-        return {k: _stack_tree([it[k] for it in items]) for k in first}
-    return np.stack([np.asarray(x) for x in items], axis=0)
-
-
-def to_torch(tree, device):
-    if isinstance(tree, dict):
-        return {k: to_torch(v, device) for k, v in tree.items()}
-    return torch.as_tensor(tree).to(device, non_blocking=True)

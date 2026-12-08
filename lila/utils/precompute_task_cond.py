@@ -14,10 +14,9 @@ dataset directory is not written to):
   {output_dir}/{task_name}/task_cond.npy        # shape (D,), float32
   {output_dir}/meta.json                        # metadata
 
-Usage:
-  python precompute_task_cond.py \
-      --config ./configs/robotwin.yaml \
-      --output_dir /home/yf/Desktop/Code/VLA/RoboTwin/RoboTwin/data-200-10-taskcond
+Usage (see README 3.3):
+  python utils/precompute_task_cond.py --config configs/robotwin50_worldlens_v712.yaml \
+      --dataset_dir <training view> --output_dir <assets>/taskcond --checkpoint_path <dinov3>
 """
 import os
 import json
@@ -110,9 +109,8 @@ def compute_episode_diff(model, hdf5_path, camera_name, image_size, device, dtyp
 
 def main():
     parser = argparse.ArgumentParser(description="Precompute DINOv3 diff-feature task condition vectors")
-    parser.add_argument("--config", type=str, default="./configs/robotwin_task_cond_fewshot.yaml")
-    parser.add_argument("--output_dir", type=str, 
-                        default='/home/yf/Desktop/Code/VLA/RoboTwin/RoboTwin/data-200-10-taskcond-clean',
+    parser.add_argument("--config", type=str, required=True)
+    parser.add_argument("--output_dir", type=str, required=True,
                         help="new directory that mirrors the dataset task structure for saving task condition vectors")
     parser.add_argument("--device", type=str, default="cuda")
     parser.add_argument("--dataset_dir", type=str, default=None,

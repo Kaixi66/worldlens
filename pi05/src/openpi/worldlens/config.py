@@ -9,7 +9,7 @@ import os
 @dataclasses.dataclass(frozen=True)
 class WorldLensConfig:
     enabled: bool = True
-    # Loss weight after warmup (WorldLens V7.12: 0.01; V7.20: 0.005) and linear warmup fraction of optimizer steps.
+    # Loss weight after warmup (WorldLens V7.12: 0.01) and linear warmup fraction of optimizer steps.
     lambda_worldlens: float = 0.01
     warmup_ratio: float = 0.05
     temperature: float = 0.07
@@ -23,7 +23,6 @@ class WorldLensConfig:
     anchors_per_batch: int | None = None
     anchor_ratio: float = 0.125
     min_anchors_per_batch: int = 8
-    sampling_balance: str = "task_episode"
     num_same_episode_negatives: int = 1
     num_cross_episode_negatives: int = 4
     negative_exclusion_multiplier: int = 2

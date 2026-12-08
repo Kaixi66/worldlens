@@ -3,6 +3,9 @@
 > `Loss_LAVA` → `Loss_WorldLens`）；**历史路径保持原名**（如 `runs/LAVA/...`，相对于旧项目根目录），因为那些文件实际就在那里；
 > 集群运维相关的段落已删除。数字没有任何改动。后续的分析与计划见
 > [insights_and_roadmap.md](insights_and_roadmap.md)。
+>
+> 文中引用的各版本配置文件（`robotwin_worldlens_v*.yaml`）和对应的代码路径已从仓库删除，当前代码只实现 V7.12；
+> 需要时可在 git 历史中找到（commit `c0afc9a` 及之前）。
 
 # WorldLens V7 系列：监控、评测结果与设计结论
 

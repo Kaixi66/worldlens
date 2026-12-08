@@ -1,7 +1,7 @@
 """WorldLens objective (V7.12 by default) in flax nnx / JAX (static shapes).
 
 Same objective as the LiLa implementation (`lila/models/vla_model_fm.py`) with `episode_balanced` negatives,
-FiLM off and `reuse_world_signatures` (V7.12; V7.20 only changes the loss weight):
+FiLM off and `reuse_world_signatures` (V7.12):
   world   frozen DINOv3 layer -4 patches -> Q-Former (8 ordered queries x 16) -> latent state Y_t (FP32),
           increments Y_{t+1} - Y_t;
   action  final-normed action-expert outputs (input of action_out_proj) -> MLP -> 128-d increments;
