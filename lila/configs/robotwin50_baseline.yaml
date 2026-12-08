@@ -11,7 +11,6 @@ dataset:
   type: robotwin
   dataset_dir: data/robotwin50_mix200
   data_mode: both
-  task_set: 50
   camera_names:
   - head_camera
   image_size:
@@ -81,12 +80,7 @@ model:
     num_heads: 4
   worldlens:
     enabled: false
-    action_target_layer: final
     dino_target_layer: -4
-    world_encoding: state_delta
-    time_channel: true
-    world_condition:
-      enabled: false
     residual_dim: 128
     qformer:
       hidden_dim: 256
@@ -94,11 +88,7 @@ model:
       query_dim: 16
       num_layers: 2
       num_heads: 4
-    logsig_depth: 2
-    signature_normalization:
-      type: graded_soft
-      rho: 1.0
-    signature_score: neg_l2
+    signature_rho: 1.0
   action_expert:
     depth: 12
     hidden_size: 768
@@ -122,9 +112,6 @@ training:
   save_interval_epoch: 2
   lambda_future_feat: 0.5
   lambda_worldlens: 0.01
-  worldlens_weight_schedule: constant
-  worldlens_min_weight: 0.0
-  worldlens_decay_start_ratio: 1.0
   worldlens_temperature: 0.07
   worldlens_scales:
   - 1
@@ -133,22 +120,15 @@ training:
   - 8
   - 16
   worldlens_sample_ratio: 0.125
-  worldlens_scale_sampling: batch_uniform
-  worldlens_sampling_balance: task_episode
-  worldlens_negative_mode: episode_balanced
   worldlens_warmup_ratio: 0.05
-  worldlens_order_negative: false
   worldlens_grad_diagnostics_interval: 200
   worldlens_qformer_lr_scale: 1.0
-  worldlens_action_similarity_weighting: false
-  worldlens_action_component_calibration: false
   use_vel_weight: false
   vel_weight_alpha: 0.2
   vel_weight_sigma: 0.01
   seed: 42
   checkpoint_tag: robotwin50_baseline
   worldlens_num_same_episode_negatives: 1
-  worldlens_reuse_world_signatures: true
   worldlens_num_cross_episode_negatives: 4
   worldlens_negative_exclusion_multiplier: 2
 inference:

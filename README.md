@@ -54,8 +54,7 @@ WorldLens/
 │   ├── dataloader/dataset.py    RoboTwin dataset, WorldLens anchor / negative sampling (reused by pi0.5)
 │   ├── configs/
 │   │   ├── robotwin50_worldlens_v712.yaml   ★ 50-task WorldLens V7.12 (default)
-│   │   ├── robotwin50_baseline.yaml         ★ 50-task LiLa-WAM baseline (differs only by the WorldLens switch)
-│   │   └── robotwin_worldlens_v*.yaml       earlier versions (10 tasks, V6.1 – V7.20)
+│   │   └── robotwin50_baseline.yaml         ★ 50-task LiLa-WAM baseline (differs only by the WorldLens switch)
 │   ├── eval_vla_bridge.py       RoboTwin evaluation loop (shared by both backbones)
 │   ├── utils/                   data cleaning, LiLa training view, task condition, eval summary
 │   └── tests/                   unit tests
@@ -257,7 +256,7 @@ episodes of 3.1. Recompute only if you change the data:
 
 ```bash
 (cd pi05 && JAX_PLATFORMS=cpu .venv/bin/python scripts/compute_norm_stats_robotwin.py --config pi05_robotwin50 \
-  --data-dir $WORLDLENS_DATA/robotwin50 --task-set 50 --data-mode clean)
+  --data-dir $WORLDLENS_DATA/robotwin50 --data-mode clean)
 ```
 
 ### 3.5 Resulting layout
@@ -397,15 +396,14 @@ GPU type; compare per-task results, not only the average. See section 4 of
 
 | Item | Value | LiLa key (`lila/configs/robotwin50_worldlens_v712.yaml`) | pi0.5 (`pi05/src/openpi/worldlens/config.py`) |
 |---|---|---|---|
-| World encoding | frozen DINOv3 layer −4 → frame-to-frame differences of the Q-Former state | `model.worldlens.world_encoding: state_delta`, `dino_target_layer: -4` | `dino_layer=-4` |
+| World encoding | frozen DINOv3 layer −4 → frame-to-frame differences of the Q-Former state | `model.worldlens.dino_target_layer: -4` | `dino_layer=-4` |
 | Q-Former | 8 queries × 16 dims (= 128), hidden 256, 2 layers, 4 heads | `model.worldlens.qformer.*` | `qformer_*` |
-| Action path | last action-expert layer (after final norm) → MLP → 128 dims | `action_target_layer: final`, `residual_dim: 128` | `residual_dim=128` |
-| Path encoding | 1/L time channel, depth-2 log-signature, graded_soft normalization (ρ = 1) | `time_channel`, `logsig_depth`, `signature_normalization` | `time_channel`, `signature_rho` |
-| Score / temperature | negative squared L2 / 0.07 | `signature_score: neg_l2`, `training.worldlens_temperature` | `temperature` |
-| FiLM | off | `world_condition.enabled: false` | not implemented |
-| Negatives | 1 same-episode path (≥ 2L away) + 4 cross-episode paths | `worldlens_negative_mode: episode_balanced`, `worldlens_num_same_episode_negatives: 1`, `worldlens_num_cross_episode_negatives: 4`, `worldlens_negative_exclusion_multiplier: 2`, `worldlens_reuse_world_signatures: true` | `num_same_episode_negatives`, `num_cross_episode_negatives`, `negative_exclusion_multiplier` |
-| Scales | {1, 2, 4, 8, 16}, one per batch | `worldlens_scales`, `worldlens_scale_sampling: batch_uniform` | `scales` |
-| Anchors | ~1/8 of the samples, balanced over tasks → episodes | `worldlens_sample_ratio: 0.125`, `worldlens_sampling_balance: task_episode` | `max(round(B/8), 8)` = 8 at batch 32 (or `--anchors-per-batch`) |
+| Action path | last action-expert layer (after final norm) → MLP → 128 dims | `model.worldlens.residual_dim: 128` | `residual_dim=128` |
+| Path encoding | 1/L time channel, depth-2 log-signature, graded_soft normalization (ρ = 1) | `model.worldlens.signature_rho` | `time_channel`, `signature_rho` |
+| Score / temperature | negative squared L2 / 0.07 | `training.worldlens_temperature` | `temperature` |
+| Negatives | 1 same-episode path (≥ 2L away) + 4 cross-episode paths | `worldlens_num_same_episode_negatives: 1`, `worldlens_num_cross_episode_negatives: 4`, `worldlens_negative_exclusion_multiplier: 2` | `num_same_episode_negatives`, `num_cross_episode_negatives`, `negative_exclusion_multiplier` |
+| Scales | {1, 2, 4, 8, 16}, one per batch | `worldlens_scales` | `scales` |
+| Anchors | ~1/8 of the samples, balanced over tasks → episodes | `worldlens_sample_ratio: 0.125` | `max(round(B/8), 8)` = 8 at batch 32 (or `--anchors-per-batch`) |
 | Loss weight | λ = 0.01, linear warmup over the first 5% of steps | `training.lambda_worldlens`, `worldlens_warmup_ratio` | `lambda_worldlens`, `warmup_ratio` |
 | WorldLens module LR | LiLa: same as the model; pi0.5: policy LR × 4 | `worldlens_qformer_lr_scale: 1.0` | `lr_scale=4.0` |
 
@@ -414,9 +412,12 @@ frames, WorldLens module LR × 4, …). The reasons are in [docs/pi05_port.md](d
 
 ### 6.2 LiLa training
 
-`robotwin50_worldlens_v712.yaml` is identical to the 10-task `robotwin_worldlens_v712.yaml` (the 73.2% run)
-except for the data fields (`task_set: 50` and paths). `robotwin50_baseline.yaml` differs from it only by
-`model.worldlens.enabled: false`.
+`robotwin50_worldlens_v712.yaml` has the same hyperparameters as the 10-task V7.12 run (73.2%); only the data
+differs. `robotwin50_baseline.yaml` differs from it only by `model.worldlens.enabled: false`.
+
+The LiLa code implements only this version. The choices listed in the table without a config key (state-delta
+world encoding, depth-2 graded-soft log-signature, negative-L2 score, final-layer action tap, one scale per batch,
+task → episode anchor balancing, encoded world signatures reused as cross-episode candidates) are fixed.
 
 | Item | Value |
 |---|---|
@@ -493,7 +494,6 @@ The documents in `docs/` are written in Chinese.
 | [docs/insights_and_roadmap.md](docs/insights_and_roadmap.md) | what WorldLens is, version history, validated ideas and findings, the plan after V7.16, the current plan |
 | [docs/v7_series_summary_2026-10-03.md](docs/v7_series_summary_2026-10-03.md) | full record of V6.4 → V7.18: all evaluations, training metrics, offline probes, hardware variance, metric definitions |
 | [docs/pi05_port.md](docs/pi05_port.md) | the pi0.5 port: what is identical to and different from the LiLa version, verification, fixed bugs |
-| `lila/docs/` | design notes of earlier versions (V6.3, V6.6, V7.1) |
 
 ## Acknowledgements and licenses
 

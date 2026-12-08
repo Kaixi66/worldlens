@@ -517,8 +517,8 @@ def parse_args_and_config():
     parser.add_argument("--checkpoint_path", type=str, default=None,
                         help="absolute checkpoint path; overrides the legacy checkpoints_vla layout")
     parser.add_argument("--model_base_path", type=str, required=True)
-    parser.add_argument("--norm_stats_path", type=str, default='utils/stat-500-all.json')
-    parser.add_argument("--config_path", type=str, default='configs/robotwin_all.yaml')
+    parser.add_argument("--norm_stats_path", type=str, required=True)
+    parser.add_argument("--config_path", type=str, required=True)
 
     parser.add_argument("--vla_root", type=str, required=True,
                         help="VLA project root (used to import robotwin_infer)")

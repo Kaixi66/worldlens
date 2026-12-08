@@ -1,5 +1,5 @@
-# Robotwin2 Dataset Loader for VLA-DINOv3 (HDF5 Version)
-# Supports Robotwin2 data with HDF5 storage and flexible indexing
+# RoboTwin 2.0 HDF5 dataset for LiLa-WAM (DINOv3) with WorldLens anchor / negative sampling.
+# Also reused by the pi0.5 port (pi05/src/openpi/worldlens/robotwin_data.py).
 import os
 import random
 import h5py
@@ -20,34 +20,16 @@ warnings.filterwarnings("ignore", category=FutureWarning, message=".*multichanne
 
 logger = logging.getLogger(__name__)
 
-NUM_THREADS = os.cpu_count() or 4
-
-# Task subset used for the RoboTwin ablations in LiLa-WAM, Section 4.2.
-ROBOTWIN_TASK_SETS = {
-    "10": (
-        "adjust_bottle",
-        "grab_roller",
-        "hanging_mug",
-        "move_stapler_pad",
-        "open_microwave",
-        "press_stapler",
-        "scan_object",
-        "stack_blocks_two",
-        "stamp_seal",
-        "turn_switch",
-    ),
-}
-
 # ImageNet normalization (DINOv3 uses ImageNet stats)
 IMAGENET_MEAN = np.array([0.485, 0.456, 0.406], dtype=np.float32)
 IMAGENET_STD = np.array([0.229, 0.224, 0.225], dtype=np.float32)
 
 
 class WorldLensBatchScaleBatchSampler(Sampler):
-    """Shuffle indices and attach one forced WorldLens scale to every item in a batch.
+    """Shuffle indices and attach one WorldLens scale to every item in a batch.
 
     Scale scheduling lives in the main process (not Dataset workers), so worker
-    prefetch cannot turn a nominally batch-uniform schedule into mixed scales.
+    prefetch cannot turn the batch-uniform schedule into mixed scales.
     A random permutation of all scales is exhausted before the next permutation.
     """
 
@@ -149,24 +131,14 @@ class RobotWinTaskDataset(data.Dataset):
                  val=False, image_aug=False,
                  task_cond_dir=None,
                  use_future_feat=False, future_frame_offset=None,
-                 task_set="50",
-                 use_worldlens=False, worldlens_scales=None, worldlens_sample_ratio=0.25,
-                 worldlens_scale_sampling="uniform", worldlens_scale_probs=None,
-                 worldlens_sampling_balance="none", worldlens_negative_mode="batch",
-                 worldlens_negative_window_multiplier=4,
-                 worldlens_negative_window_max=32,
-                 worldlens_action_similarity_weighting=False,
-                 worldlens_num_same_episode_negatives=4,
-                 worldlens_negative_exclusion_multiplier=2,
-                 worldlens_same_episode_sampling="uniform",
-                 worldlens_same_episode_action_min_rel=0.25,
-                 worldlens_cross_scale_negatives=(),
-                 worldlens_cross_scale_min_motion=0.25):
+                 use_worldlens=False, worldlens_scales=None, worldlens_sample_ratio=0.125,
+                 worldlens_num_same_episode_negatives=1,
+                 worldlens_negative_exclusion_multiplier=2):
         """
         RobotWin Dataset for DINOv3-based VLA (no language input).
 
         Args:
-            dataset_dir: dataset root directory
+            dataset_dir: dataset root directory (every task directory under it is used)
             data_mode: "clean" / "randomized" / "both"
             indices_config: index config {state_indices, action_indices, camera_indices}
             camera_names: camera list (the [0] primary camera is used)
@@ -179,21 +151,15 @@ class RobotWinTaskDataset(data.Dataset):
                              prediction training)
             future_frame_offset: offset of the future frame relative to the current
                                  anchor; None -> = chunk_size
-            task_set: "50" / "all" for all tasks, or "10" for the paper's
-                      fixed 10-task list (the dataset root controls episodes)
-            use_worldlens: return a sampled multi-scale frame evolution path
-            worldlens_scales: candidate temporal intervals in action-token steps
-            worldlens_sample_ratio: probability that a dataset sample receives WorldLens supervision
-            worldlens_scale_sampling: "uniform", "weighted", or "batch_uniform"
-            worldlens_scale_probs: probabilities corresponding to worldlens_scales in weighted mode
-            worldlens_sampling_balance: "none" preserves frame-uniform sampling; "task"
-                                   equalizes expected WorldLens samples across tasks; and
-                                   "task_episode" also equalizes episodes within each task
-            worldlens_negative_mode: "batch" uses the legacy batch-wide denominator;
-                                "episode_local" adds one same-episode local negative;
-                                "mixed" / "mixed_batch" add local and far same-episode negatives
-            worldlens_negative_window_multiplier: local negative search radius in units of L
-            worldlens_negative_window_max: maximum local negative search radius in frames
+            use_worldlens: sample WorldLens anchors. Requests are then (index, scale) pairs
+                           from WorldLensBatchScaleBatchSampler (one scale per batch).
+            worldlens_scales: candidate temporal intervals L in action-token steps
+            worldlens_sample_ratio: expected fraction of samples that become anchors. Anchor
+                                    probabilities are equalized across tasks, then across
+                                    episodes within each task, separately for every scale.
+            worldlens_num_same_episode_negatives: same-scale paths from the anchor's episode
+                                                  (uniform, start >= exclusion * L away)
+            worldlens_negative_exclusion_multiplier: exclusion radius in units of L
         """
         if indices_config is None:
             raise ValueError("indices_config is required")
@@ -203,15 +169,6 @@ class RobotWinTaskDataset(data.Dataset):
         self.dataset_dirs = [Path(dataset_dir)] if isinstance(dataset_dir, str) else [Path(p) for p in dataset_dir]
         self.data_mode = data_mode
         self.all_episodes = []
-
-        self.task_set = str(task_set).lower()
-        if self.task_set in {"50", "all"}:
-            self.selected_tasks = None
-        elif self.task_set in ROBOTWIN_TASK_SETS:
-            self.selected_tasks = frozenset(ROBOTWIN_TASK_SETS[self.task_set])
-        else:
-            choices = ", ".join(["50", "all", *sorted(ROBOTWIN_TASK_SETS)])
-            raise ValueError(f"Unknown RoboTwin task_set '{task_set}'. Choose one of: {choices}")
 
         # Future frame (future-feature prediction): offset defaults to chunk_size
         self.use_future_feat = use_future_feat
@@ -234,43 +191,8 @@ class RobotWinTaskDataset(data.Dataset):
         self.use_worldlens = bool(use_worldlens) and not val
         self.worldlens_scales = tuple(int(scale) for scale in (worldlens_scales or [1, 2, 4, 8, 16]))
         self.worldlens_sample_ratio = float(worldlens_sample_ratio)
-        self.worldlens_scale_sampling = str(worldlens_scale_sampling)
-        self.worldlens_scale_probs = None if worldlens_scale_probs is None else tuple(float(p) for p in worldlens_scale_probs)
-        self.worldlens_sampling_balance = str(worldlens_sampling_balance).lower()
-        self.worldlens_negative_mode = str(worldlens_negative_mode).lower()
-        self.worldlens_negative_window_multiplier = int(worldlens_negative_window_multiplier)
-        self.worldlens_negative_window_max = int(worldlens_negative_window_max)
-        self.worldlens_action_similarity_weighting = bool(
-            worldlens_action_similarity_weighting)
         self.worldlens_num_same_episode_negatives = int(worldlens_num_same_episode_negatives)
         self.worldlens_negative_exclusion_multiplier = int(worldlens_negative_exclusion_multiplier)
-        # "uniform": any same-scale start >= exclusion*L away (V6.4-V7.12).
-        # "near_filtered": prefer [2L,4L), then [4L,8L), then >=8L, accepting only
-        # starts whose joint-action increments differ from the positive's
-        # (relative distance >= worldlens_same_episode_action_min_rel).
-        self.worldlens_same_episode_sampling = str(worldlens_same_episode_sampling)
-        self.worldlens_same_episode_action_min_rel = float(worldlens_same_episode_action_min_rel)
-        if self.worldlens_same_episode_sampling not in {"uniform", "near_filtered"}:
-            raise ValueError("worldlens_same_episode_sampling must be uniform or near_filtered")
-        if self.worldlens_same_episode_sampling == "near_filtered" and self.worldlens_num_same_episode_negatives != 1:
-            raise ValueError("near_filtered same-episode sampling draws exactly one negative")
-        self._episode_action_cache = {}
-        # Same-start, wrong-duration world paths: "extend" [t, t+2L] and "prefix"
-        # [t, t+L/2]. Each is used only when the non-shared part of the window
-        # really moves (joint-action path length >= min_motion x shared part).
-        self.worldlens_cross_scale_negatives = tuple(worldlens_cross_scale_negatives or ())
-        self.worldlens_cross_scale_min_motion = float(worldlens_cross_scale_min_motion)
-        if not set(self.worldlens_cross_scale_negatives) <= {"extend", "prefix"}:
-            raise ValueError("worldlens_cross_scale_negatives must be a subset of {extend, prefix}")
-        if self.worldlens_cross_scale_negatives and self.worldlens_negative_mode != "episode_balanced":
-            raise ValueError("cross-scale negatives require episode_balanced")
-        if self.worldlens_negative_mode == "episode_balanced":
-            if not 0 <= self.worldlens_num_same_episode_negatives <= 4:
-                raise ValueError("episode_balanced requires 0..4 same-episode negatives")
-            if self.worldlens_negative_exclusion_multiplier < 1:
-                raise ValueError("negative exclusion multiplier must be positive")
-            if self.worldlens_action_similarity_weighting:
-                raise ValueError("episode_balanced requires action weighting disabled")
         if self.use_worldlens:
             if not 0.0 <= self.worldlens_sample_ratio <= 1.0:
                 raise ValueError(f"worldlens_sample_ratio must be in [0,1], got {self.worldlens_sample_ratio}")
@@ -281,30 +203,10 @@ class RobotWinTaskDataset(data.Dataset):
             if not torch.equal(self.action_offsets, torch.arange(self.chunk_size)):
                 raise ValueError(
                     "WorldLens requires contiguous action_indices [0, ..., chunk_size-1] for temporal alignment")
-            if self.worldlens_scale_sampling not in {"uniform", "weighted", "batch_uniform"}:
-                raise ValueError(
-                    "worldlens_scale_sampling must be 'uniform', 'weighted', or "
-                    f"'batch_uniform', got {self.worldlens_scale_sampling}")
-            if self.worldlens_scale_sampling == "weighted":
-                if self.worldlens_scale_probs is None or len(self.worldlens_scale_probs) != len(self.worldlens_scales):
-                    raise ValueError("weighted WorldLens scale sampling requires one probability per scale")
-                if any(p < 0 for p in self.worldlens_scale_probs) or sum(self.worldlens_scale_probs) <= 0:
-                    raise ValueError("worldlens_scale_probs must be non-negative with a positive sum")
-            if self.worldlens_sampling_balance not in {"none", "task", "task_episode"}:
-                raise ValueError(
-                    "worldlens_sampling_balance must be one of 'none', 'task', or "
-                    f"'task_episode', got {self.worldlens_sampling_balance}")
-            if self.worldlens_negative_mode not in {"batch", "paired_batch", "episode_local", "mixed", "mixed_batch", "episode_balanced"}:
-                raise ValueError(
-                    "worldlens_negative_mode must be 'batch', 'episode_local', "
-                    "'mixed', or 'mixed_batch', got "
-                    f"{self.worldlens_negative_mode}")
-            if self.worldlens_negative_mode != "episode_balanced" and self.worldlens_negative_window_multiplier < 1:
-                raise ValueError("worldlens_negative_window_multiplier must be >= 1")
-            if self.worldlens_negative_mode != "episode_balanced" and self.worldlens_negative_window_max < max(self.worldlens_scales):
-                raise ValueError(
-                    "worldlens_negative_window_max must be at least the largest WorldLens scale "
-                    f"({max(self.worldlens_scales)}), got {self.worldlens_negative_window_max}")
+            if not 0 <= self.worldlens_num_same_episode_negatives <= 4:
+                raise ValueError("WorldLens uses 0..4 same-episode negatives")
+            if self.worldlens_negative_exclusion_multiplier < 1:
+                raise ValueError("negative exclusion multiplier must be positive")
 
         # Task condition vector directory
         self.task_cond_dir = task_cond_dir
@@ -336,16 +238,11 @@ class RobotWinTaskDataset(data.Dataset):
         if self.use_future_feat:
             logger.info(f"Future-Feat mode ENABLED: will return future frame at offset={self.future_frame_offset}.")
         if self.use_worldlens:
-            negative_description = (
-                f"same_episode<= {self.worldlens_num_same_episode_negatives}, "
-                f"exclusion={self.worldlens_negative_exclusion_multiplier}L"
-                if self.worldlens_negative_mode == "episode_balanced" else
-                f"negative_radius=min({self.worldlens_negative_window_multiplier}L, {self.worldlens_negative_window_max})")
             logger.info(
                 f"WorldLens sampling ENABLED: scales={list(self.worldlens_scales)}, "
-                f"sample_ratio={self.worldlens_sample_ratio}, scale_sampling={self.worldlens_scale_sampling}, "
-                f"balance={self.worldlens_sampling_balance}, negative_mode={self.worldlens_negative_mode}, "
-                f"{negative_description}.")
+                f"sample_ratio={self.worldlens_sample_ratio}, "
+                f"same_episode<= {self.worldlens_num_same_episode_negatives}, "
+                f"exclusion={self.worldlens_negative_exclusion_multiplier}L.")
 
     @staticmethod
     def _equalized_expected_counts(capacities, requested_total):
@@ -372,21 +269,15 @@ class RobotWinTaskDataset(data.Dataset):
         return allocation
 
     def _build_worldlens_sampling_probabilities(self):
-        """Precompute per-episode probabilities without changing the base loader."""
-        episode_count = len(self.episode_metadata)
-        self._worldlens_episode_probabilities = np.full(
-            episode_count, self.worldlens_sample_ratio, dtype=np.float64)
-        self._worldlens_episode_probabilities_by_scale = {
-            scale: self._worldlens_episode_probabilities.copy() for scale in self.worldlens_scales}
-        self.worldlens_sampling_summary = {}
-        if not self.use_worldlens or self.worldlens_sampling_balance == "none":
-            return
+        """Per-scale, per-episode anchor probabilities: task -> episode balanced.
 
-        min_scale = min(self.worldlens_scales)
-        eligible_by_episode = np.asarray([
-            max(0, int(meta['length']) - min_scale)
-            for meta in self.episode_metadata
-        ], dtype=np.float64)
+        An anchor at scale L needs L more frames in its episode, so eligibility (and
+        therefore the balancing) is computed separately for every scale.
+        """
+        self._worldlens_episode_probabilities_by_scale = {}
+        if not self.use_worldlens:
+            return
+        episode_count = len(self.episode_metadata)
         task_names = sorted({meta['task_name'] for meta in self.episode_metadata})
         episode_indices_by_task = {
             task_name: np.asarray([
@@ -395,122 +286,44 @@ class RobotWinTaskDataset(data.Dataset):
             ], dtype=np.int64)
             for task_name in task_names
         }
-        task_capacities = np.asarray([
-            eligible_by_episode[episode_indices_by_task[task_name]].sum()
-            for task_name in task_names
-        ], dtype=np.float64)
-        requested_total = self.worldlens_sample_ratio * float(eligible_by_episode.sum())
-        task_targets = self._equalized_expected_counts(task_capacities, requested_total)
-
-        probabilities = np.zeros(episode_count, dtype=np.float64)
-        for task_index, task_name in enumerate(task_names):
-            episode_indices = episode_indices_by_task[task_name]
-            episode_capacities = eligible_by_episode[episode_indices]
-            task_target = float(task_targets[task_index])
-            if self.worldlens_sampling_balance == "task":
-                task_capacity = float(episode_capacities.sum())
-                episode_targets = episode_capacities * (
-                    task_target / task_capacity if task_capacity > 0 else 0.0)
-            else:
-                episode_targets = self._equalized_expected_counts(
-                    episode_capacities, task_target)
-            episode_probabilities = np.divide(
-                episode_targets,
-                episode_capacities,
-                out=np.zeros_like(episode_targets),
-                where=episode_capacities > 0,
-            )
-            probabilities[episode_indices] = episode_probabilities
-            self.worldlens_sampling_summary[task_name] = {
-                'episodes': int(len(episode_indices)),
-                'eligible_anchors': int(episode_capacities.sum()),
-                'expected_worldlens_samples': float(episode_targets.sum()),
-                'min_episode_probability': float(episode_probabilities.min()),
-                'max_episode_probability': float(episode_probabilities.max()),
-            }
-
-        if np.any(probabilities < 0) or np.any(probabilities > 1 + 1e-9):
-            raise RuntimeError("Invalid task-balanced WorldLens sampling probability")
-        self._worldlens_episode_probabilities = np.clip(probabilities, 0.0, 1.0)
-        # Batch-uniform scheduling changes eligibility with L. Calibrate each
-        # scale independently so long paths do not silently favor long episodes/tasks.
-        if getattr(self, "worldlens_scale_sampling", "uniform") == "batch_uniform":
-            for scale in self.worldlens_scales:
-                eligible = np.asarray([
-                    max(0, int(meta['length']) - int(scale))
-                    for meta in self.episode_metadata
-                ], dtype=np.float64)
-                task_capacities = np.asarray([
-                    eligible[episode_indices_by_task[name]].sum()
-                    for name in task_names
-                ], dtype=np.float64)
-                targets = self._equalized_expected_counts(
-                    task_capacities, self.worldlens_sample_ratio * float(eligible.sum()))
-                per_episode = np.zeros(episode_count, dtype=np.float64)
-                for task_index, task_name in enumerate(task_names):
-                    episode_indices = episode_indices_by_task[task_name]
-                    capacities = eligible[episode_indices]
-                    if self.worldlens_sampling_balance == "task":
-                        total = capacities.sum()
-                        allocations = capacities * (targets[task_index] / total if total else 0.0)
-                    else:
-                        allocations = self._equalized_expected_counts(
-                            capacities, targets[task_index])
-                    per_episode[episode_indices] = np.divide(
-                        allocations, capacities, out=np.zeros_like(allocations),
-                        where=capacities > 0)
-                self._worldlens_episode_probabilities_by_scale[scale] = np.clip(
-                    per_episode, 0.0, 1.0)
-        logger.info(
-            "WorldLens sampling balance=%s targets %.1f samples/epoch across %d tasks "
-            "(%.1f total).",
-            self.worldlens_sampling_balance,
-            float(task_targets.max()) if len(task_targets) else 0.0,
-            len(task_names),
-            float(task_targets.sum()),
-        )
-        for task_name in task_names:
-            summary = self.worldlens_sampling_summary[task_name]
+        for scale in self.worldlens_scales:
+            eligible = np.asarray([
+                max(0, int(meta['length']) - int(scale))
+                for meta in self.episode_metadata
+            ], dtype=np.float64)
+            task_capacities = np.asarray([
+                eligible[episode_indices_by_task[name]].sum()
+                for name in task_names
+            ], dtype=np.float64)
+            targets = self._equalized_expected_counts(
+                task_capacities, self.worldlens_sample_ratio * float(eligible.sum()))
+            per_episode = np.zeros(episode_count, dtype=np.float64)
+            for task_index, task_name in enumerate(task_names):
+                episode_indices = episode_indices_by_task[task_name]
+                capacities = eligible[episode_indices]
+                allocations = self._equalized_expected_counts(capacities, targets[task_index])
+                per_episode[episode_indices] = np.divide(
+                    allocations, capacities, out=np.zeros_like(allocations),
+                    where=capacities > 0)
+            if np.any(per_episode < 0) or np.any(per_episode > 1 + 1e-9):
+                raise RuntimeError("Invalid task-balanced WorldLens sampling probability")
+            self._worldlens_episode_probabilities_by_scale[scale] = np.clip(per_episode, 0.0, 1.0)
             logger.info(
-                "  WorldLens task=%s episodes=%d eligible=%d expected=%.1f p_episode=[%.4f, %.4f]",
-                task_name,
-                summary['episodes'],
-                summary['eligible_anchors'],
-                summary['expected_worldlens_samples'],
-                summary['min_episode_probability'],
-                summary['max_episode_probability'],
-            )
+                "WorldLens L=%d: %.1f expected anchors/epoch across %d tasks (%.1f per unsaturated task).",
+                scale, float(targets.sum()), len(task_names), float(targets.max()) if len(targets) else 0.0)
 
-    def _sample_worldlens_interval(self, local_anchor_idx, total_frames, episode_idx=None,
-                              forced_scale=None):
-        """Return (start, scale) fully contained in both episode and action chunk."""
+    def _sample_worldlens_interval(self, local_anchor_idx, total_frames, episode_idx, forced_scale):
+        """Return (start, scale) fully contained in both episode and action chunk, or None."""
         if not self.use_worldlens:
             return None
-        sample_probability = self.worldlens_sample_ratio
-        if self.worldlens_sampling_balance != "none":
-            if episode_idx is None:
-                raise ValueError("episode_idx is required for balanced WorldLens sampling")
-            probabilities = self._worldlens_episode_probabilities
-            if forced_scale is not None:
-                probabilities = self._worldlens_episode_probabilities_by_scale[int(forced_scale)]
-            sample_probability = float(probabilities[episode_idx])
+        sample_probability = float(
+            self._worldlens_episode_probabilities_by_scale[int(forced_scale)][episode_idx])
         if random.random() >= sample_probability:
             return None
         max_transition = min(self.chunk_size - 1, total_frames - 1 - local_anchor_idx)
-        available = [scale for scale in self.worldlens_scales if scale <= max_transition]
-        if not available:
+        scale = int(forced_scale)
+        if scale > max_transition:
             return None
-
-        if forced_scale is not None:
-            scale = int(forced_scale)
-            if scale not in available:
-                return None
-        elif self.worldlens_scale_sampling in {"uniform", "batch_uniform"}:
-            scale = random.choice(available)
-        else:
-            probability_by_scale = dict(zip(self.worldlens_scales, self.worldlens_scale_probs))
-            weights = [probability_by_scale[scale] for scale in available]
-            scale = random.choices(available, weights=weights, k=1)[0]
         start = random.randint(0, max_transition - scale)
         return start, scale
 
@@ -519,164 +332,6 @@ class RobotWinTaskDataset(data.Dataset):
         candidates = [n for n in range(total_frames - scale)
                       if abs(n - positive_start) >= self.worldlens_negative_exclusion_multiplier * scale]
         return random.sample(candidates, min(self.worldlens_num_same_episode_negatives, len(candidates)))
-
-    SAME_EPISODE_BANDS = (("near", 2, 4), ("mid", 4, 8), ("far", 8, float("inf")))
-
-    def _episode_actions(self, hdf5_path):
-        actions = self._episode_action_cache.get(hdf5_path)
-        if actions is None:
-            with h5py.File(hdf5_path, 'r') as root:
-                actions = np.asarray(root['joint_action']['vector'][:], dtype=np.float32)
-            self._episode_action_cache[hdf5_path] = actions
-        return actions
-
-    @staticmethod
-    def _action_relation(actions, positive_start, start, scale):
-        positive = np.diff(actions[positive_start:positive_start + scale + 1], axis=0)
-        negative = np.diff(actions[start:start + scale + 1], axis=0)
-        denominator = np.linalg.norm(positive) + np.linalg.norm(negative)
-        return float(np.linalg.norm(positive - negative) / denominator) if denominator > 1e-9 else 0.0
-
-    CROSS_SCALE_MIN_PATH = 1e-3  # joint-action path length below which a segment is static
-
-    def _cross_scale_status(self, positive_start, scale, total_frames, hdf5_path):
-        """Return {variant: "ok" | "static" | "boundary" | "too_short"} for enabled variants."""
-        if not self.worldlens_cross_scale_negatives:
-            return {}
-        actions = self._episode_actions(hdf5_path)
-
-        def path_length(start, end):
-            return float(np.linalg.norm(np.diff(actions[start:end + 1], axis=0), axis=1).sum())
-
-        def judge(shared, extra):
-            return "ok" if (extra > self.CROSS_SCALE_MIN_PATH
-                            and extra >= self.worldlens_cross_scale_min_motion * shared) else "static"
-
-        status = {}
-        if "extend" in self.worldlens_cross_scale_negatives:
-            end = positive_start + 2 * scale
-            status["extend"] = ("boundary" if end >= total_frames else judge(
-                path_length(positive_start, positive_start + scale),
-                path_length(positive_start + scale, end)))
-        if "prefix" in self.worldlens_cross_scale_negatives:
-            half = scale // 2
-            status["prefix"] = ("too_short" if scale < 2 else judge(
-                path_length(positive_start, positive_start + half),
-                path_length(positive_start + half, positive_start + scale)))
-        return status
-
-    def _sample_near_filtered_start(self, positive_start, scale, total_frames, hdf5_path):
-        """Nearest behaviourally different same-scale start; returns (starts, info)."""
-        actions = self._episode_actions(hdf5_path)
-        rejected = checked = 0
-        for band_index, (_, lo, hi) in enumerate(self.SAME_EPISODE_BANDS):
-            candidates = [n for n in range(total_frames - scale)
-                          if lo * scale <= abs(n - positive_start) < hi * scale]
-            random.shuffle(candidates)
-            for start in candidates:
-                checked += 1
-                relation = self._action_relation(actions, positive_start, start, scale)
-                if relation >= self.worldlens_same_episode_action_min_rel:
-                    return [start], {"band": band_index, "action_rel": relation,
-                                     "rejected": rejected, "checked": checked}
-                rejected += 1
-        return [], {"band": -1, "action_rel": float("nan"), "rejected": rejected, "checked": checked}
-
-    def _sample_temporal_negative_start(self, positive_start, scale, total_frames):
-        """Sample a same-scale, non-overlapping interval from the same episode."""
-        max_start = total_frames - scale - 1
-        if max_start < 0:
-            return None, False
-        radius = min(
-            self.worldlens_negative_window_multiplier * scale,
-            self.worldlens_negative_window_max,
-        )
-
-        def non_overlapping(start):
-            return (start + scale <= positive_start
-                    or positive_start + scale <= start)
-
-        local_lower = max(0, positive_start - radius)
-        local_upper = min(max_start, positive_start + radius)
-        local_candidates = [
-            start for start in range(local_lower, local_upper + 1)
-            if non_overlapping(start)
-        ]
-        if local_candidates:
-            return random.choice(local_candidates), False
-
-        global_candidates = [
-            start for start in range(max_start + 1)
-            if non_overlapping(start)
-        ]
-        if global_candidates:
-            return random.choice(global_candidates), True
-        return None, True
-
-    def _sample_far_negative_start(self, positive_start, scale, total_frames,
-                                   exclude_starts=()):
-        """Sample a non-overlapping interval outside the local-negative radius."""
-        max_start = total_frames - scale - 1
-        if max_start < 0:
-            return None
-        radius = min(
-            self.worldlens_negative_window_multiplier * scale,
-            self.worldlens_negative_window_max,
-        )
-
-        def non_overlapping(start):
-            return (start + scale <= positive_start
-                    or positive_start + scale <= start)
-
-        excluded = set(int(start) for start in exclude_starts)
-        candidates = [
-            start for start in range(max_start + 1)
-            if non_overlapping(start)
-            and abs(start - positive_start) > radius
-            and start not in excluded
-        ]
-        return random.choice(candidates) if candidates else None
-
-    def _sample_worldlens_contrastive_pair(self, local_anchor_idx, total_frames,
-                                      episode_idx=None, forced_scale=None):
-        """Return a positive interval and its episode-local negative paths."""
-        interval = self._sample_worldlens_interval(
-            local_anchor_idx, total_frames, episode_idx=episode_idx,
-            forced_scale=forced_scale)
-        if interval is None:
-            return None
-        positive_rel_start, scale = interval
-        positive_abs_start = local_anchor_idx + positive_rel_start
-        negative_abs_start, used_global_fallback = self._sample_temporal_negative_start(
-            positive_abs_start, scale, total_frames)
-        far_negative_abs_start = None
-        negative_mode = getattr(self, "worldlens_negative_mode", "episode_local")
-        if negative_mode in {"mixed", "mixed_batch"}:
-            far_negative_abs_start = self._sample_far_negative_start(
-                positive_abs_start, scale, total_frames,
-                exclude_starts=(negative_abs_start,))
-        if (negative_abs_start is None
-                or (negative_mode in {"mixed", "mixed_batch"}
-                    and far_negative_abs_start is None)):
-            return {
-                'dropped': True,
-                'positive_rel_start': positive_rel_start,
-                'positive_abs_start': positive_abs_start,
-                'scale': scale,
-            }
-        return {
-            'dropped': False,
-            'positive_rel_start': positive_rel_start,
-            'positive_abs_start': positive_abs_start,
-            'negative_abs_start': negative_abs_start,
-            'scale': scale,
-            'used_global_fallback': used_global_fallback,
-            'negative_distance': abs(negative_abs_start - positive_abs_start),
-            'far_negative_abs_start': far_negative_abs_start,
-            'far_negative_distance': (
-                abs(far_negative_abs_start - positive_abs_start)
-                if far_negative_abs_start is not None else None),
-        }
 
     def _build_index_map(self):
         """Iterate over all episodes, collect metadata and build the flat index"""
@@ -757,32 +412,18 @@ class RobotWinTaskDataset(data.Dataset):
 
     def _load_episodes(self):
         """Walk the given root directories and find all task folders"""
-        scope = "all 50 tasks" if self.selected_tasks is None else f"{self.task_set} ({len(self.selected_tasks)} tasks)"
-        logger.info(f"Scanning dataset folders for task set: {scope}")
         data_splits = ["demo_clean", "demo_randomized"] if self.data_mode == "both" else [f"demo_{self.data_mode}"]
         found_tasks = set()
 
         for root_dir in self.dataset_dirs:
             if not root_dir.exists():
                 continue
-            for task_dir in sorted(d for d in root_dir.iterdir() if d.is_dir()):
-                if self.selected_tasks is not None and task_dir.name not in self.selected_tasks:
-                    continue
+            for task_dir in sorted(d for d in root_dir.iterdir() if d.is_dir() and not d.name.startswith(".")):
                 found_tasks.add(task_dir.name)
-                task_episodes = []
                 for split in data_splits:
                     split_path = task_dir / split
                     if split_path.exists():
-                        episodes = self._scan_task_folder(split_path, split)
-                        task_episodes.extend(episodes)
-
-                self.all_episodes.extend(task_episodes)
-
-        if self.selected_tasks is not None:
-            missing_tasks = sorted(self.selected_tasks - found_tasks)
-            if missing_tasks:
-                raise FileNotFoundError(
-                    f"RoboTwin task_set '{self.task_set}' is missing task directories: {missing_tasks}")
+                        self.all_episodes.extend(self._scan_task_folder(split_path, split))
 
         if not self.all_episodes:
             raise ValueError(f"No valid episodes found in: {self.dataset_dirs}")
@@ -812,6 +453,15 @@ class RobotWinTaskDataset(data.Dataset):
                 padding_mask[f"{key}_mask"] = torch.ones(len(abs_indices), dtype=torch.bool)
 
         return query_indices, padding_mask
+
+    def _decode_frames(self, comp_imgs, t_idx, h5_idx):
+        decoded = np.stack([_decode(img) for img in comp_imgs])
+        frames = np.ascontiguousarray(decoded[np.searchsorted(h5_idx, t_idx)])
+        if (frames.shape[2], frames.shape[1]) != self.image_size:
+            frames = np.stack([
+                cv2.resize(i, self.image_size, interpolation=cv2.INTER_LINEAR) for i in frames
+            ])
+        return frames
 
     def _load_hdf5_data(self, hdf5_path: str, query_indices: Dict[str, List[int]]) -> Dict[str, torch.Tensor]:
         data_batch = {}
@@ -844,85 +494,41 @@ class RobotWinTaskDataset(data.Dataset):
                 if cam not in root['observation']:
                     continue
                 h5_idx = np.unique(t_idx)
-                comp_imgs = root['observation'][cam]['rgb'][h5_idx]
-
-                decoded = np.stack([_decode(img) for img in comp_imgs])
-                final_img = np.ascontiguousarray(decoded[np.searchsorted(h5_idx, t_idx)])
-                if (final_img.shape[2], final_img.shape[1]) != self.image_size:
-                    final_img = np.stack([
-                        cv2.resize(i, self.image_size, interpolation=cv2.INTER_LINEAR) for i in final_img
-                    ])
-                data_batch['frame'][cam] = final_img
+                data_batch['frame'][cam] = self._decode_frames(
+                    root['observation'][cam]['rgb'][h5_idx], t_idx, h5_idx)
 
             # Future frame (future-feature prediction): single frame, primary camera only
-            if self.use_future_feat and 'future_frame' in query_indices:
-                cam0 = self.camera_names[0]
-                if cam0 in root['observation']:
-                    t_idx_f = np.array(query_indices['future_frame'])
-                    h5_idx_f = np.unique(t_idx_f)
-                    comp_f = root['observation'][cam0]['rgb'][h5_idx_f]
-                    decoded_f = np.stack([_decode(img) for img in comp_f])
-                    fut_img = np.ascontiguousarray(decoded_f[np.searchsorted(h5_idx_f, t_idx_f)])
-                    if (fut_img.shape[2], fut_img.shape[1]) != self.image_size:
-                        fut_img = np.stack([
-                            cv2.resize(i, self.image_size, interpolation=cv2.INTER_LINEAR) for i in fut_img
-                        ])
-                    data_batch['future_frame'] = fut_img   # (1, H, W, 3) uint8 RGB
+            cam0 = self.camera_names[0]
+            if self.use_future_feat and 'future_frame' in query_indices and cam0 in root['observation']:
+                t_idx_f = np.array(query_indices['future_frame'])
+                h5_idx_f = np.unique(t_idx_f)
+                data_batch['future_frame'] = self._decode_frames(
+                    root['observation'][cam0]['rgb'][h5_idx_f], t_idx_f, h5_idx_f)   # (1, H, W, 3)
 
-            # WorldLens positive/local/far evolution frames: primary camera,
-            # decoded together from the same HDF5 episode without augmentation.
-            evolution_keys = [
-                key for key in (
-                    'evolution_frames', 'temporal_negative_frames',
-                    'far_negative_frames', 'same_episode_frames',
-                    'cross_scale_extension_frames')
-                if key in query_indices
-            ]
-            if self.use_worldlens and evolution_keys:
-                cam0 = self.camera_names[0]
-                if cam0 in root['observation']:
-                    lengths = [len(query_indices[key]) for key in evolution_keys]
-                    t_idx_e = np.concatenate([
-                        np.asarray(query_indices[key]) for key in evolution_keys
-                    ])
-                    h5_idx_e = np.unique(t_idx_e)
-                    comp_e = root['observation'][cam0]['rgb'][h5_idx_e]
-                    decoded_e = np.stack([_decode(img) for img in comp_e])
-                    all_evolution_img = np.ascontiguousarray(
-                        decoded_e[np.searchsorted(h5_idx_e, t_idx_e)])
-                    if ((all_evolution_img.shape[2], all_evolution_img.shape[1])
-                            != self.image_size):
-                        all_evolution_img = np.stack([
-                            cv2.resize(i, self.image_size, interpolation=cv2.INTER_LINEAR)
-                            for i in all_evolution_img
-                        ])
-                    offset = 0
-                    for key, length in zip(evolution_keys, lengths):
-                        data_batch[key] = np.ascontiguousarray(
-                            all_evolution_img[offset:offset + length])
-                        offset += length
-            action_path_keys = [
-                key for key in ('temporal_negative_actions', 'far_negative_actions')
-                if key in query_indices
-            ]
-            if self.use_worldlens and action_path_keys:
-                for key in action_path_keys:
-                    t_idx_a = np.asarray(query_indices[key])
-                    h5_idx_a = np.unique(t_idx_a)
-                    data_batch[key] = torch.from_numpy(
-                        root['joint_action']['vector'][h5_idx_a][
-                            np.searchsorted(h5_idx_a, t_idx_a)]).float()
+            # WorldLens positive and same-episode paths: primary camera, decoded together
+            # from the same HDF5 episode without augmentation.
+            evolution_keys = [key for key in ('evolution_frames', 'same_episode_frames') if key in query_indices]
+            if self.use_worldlens and evolution_keys and cam0 in root['observation']:
+                lengths = [len(query_indices[key]) for key in evolution_keys]
+                t_idx_e = np.concatenate([np.asarray(query_indices[key]) for key in evolution_keys])
+                h5_idx_e = np.unique(t_idx_e)
+                frames = self._decode_frames(root['observation'][cam0]['rgb'][h5_idx_e], t_idx_e, h5_idx_e)
+                offset = 0
+                for key, length in zip(evolution_keys, lengths):
+                    data_batch[key] = np.ascontiguousarray(frames[offset:offset + length])
+                    offset += length
         return data_batch
 
     def __len__(self) -> int:
         return len(self.valid_indices)
 
-    def __getitem__(self, idx: int) -> Optional[Dict[str, Any]]:
+    def __getitem__(self, idx) -> Optional[Dict[str, Any]]:
+        """idx is an int, or (index, scale) from WorldLensBatchScaleBatchSampler when WorldLens is on."""
         forced_scale = None
-        paired_request = isinstance(idx, (tuple, list)) and len(idx) == 3
-        forced_start = idx[2] if paired_request else None
         if isinstance(idx, (tuple, list)):
             idx, forced_scale = int(idx[0]), int(idx[1])
+        elif self.use_worldlens:
+            raise ValueError("WorldLens requests must be (index, scale) from WorldLensBatchScaleBatchSampler")
         global_curr_idx = self.valid_indices[idx]
         ep_idx = np.searchsorted(self._ep_end_bounds, global_curr_idx, side='right')
         ep_meta = self.episode_metadata[ep_idx]
@@ -936,75 +542,21 @@ class RobotWinTaskDataset(data.Dataset):
 
             query_indices, padding_mask = self._get_query_indices(local_anchor_idx, total_frames)
 
-            worldlens_pair_dropped = False
-            worldlens_interval = None
-            worldlens_pair = None
+            worldlens_interval = self._sample_worldlens_interval(
+                local_anchor_idx, total_frames, ep_idx, forced_scale)
             same_episode_starts = []
-            if self.worldlens_negative_mode == 'paired_batch':
-                if not paired_request:
-                    raise ValueError('paired_batch requires WorldLensPairedBatchSampler')
-                if forced_start is not None:
-                    worldlens_interval = (int(forced_start), forced_scale)
-                    if not (0 <= forced_start and forced_start + forced_scale < self.chunk_size
-                            and local_anchor_idx + forced_start + forced_scale < total_frames):
-                        raise ValueError('Invalid forced paired interval')
-            elif self.worldlens_negative_mode in {'episode_local', 'mixed', 'mixed_batch'}:
-                worldlens_pair = self._sample_worldlens_contrastive_pair(
-                    local_anchor_idx, total_frames, episode_idx=ep_idx,
-                    forced_scale=forced_scale)
-                if worldlens_pair is not None and worldlens_pair['dropped']:
-                    worldlens_pair_dropped = True
-                    worldlens_pair = None
-                if worldlens_pair is not None:
-                    worldlens_interval = (
-                        worldlens_pair['positive_rel_start'], worldlens_pair['scale'])
-            else:
-                worldlens_interval = self._sample_worldlens_interval(
-                    local_anchor_idx, total_frames, episode_idx=ep_idx,
-                    forced_scale=forced_scale)
             if worldlens_interval is not None:
                 worldlens_start, worldlens_scale = worldlens_interval
                 query_indices['evolution_frames'] = list(range(
                     local_anchor_idx + worldlens_start,
                     local_anchor_idx + worldlens_start + worldlens_scale + 1,
                 ))
-                same_episode_info = None
-                if self.worldlens_negative_mode == "episode_balanced" and self.worldlens_same_episode_sampling == "near_filtered":
-                    same_episode_starts, same_episode_info = self._sample_near_filtered_start(
-                        local_anchor_idx + worldlens_start, worldlens_scale, total_frames, ep_meta['hdf5_path'])
-                elif self.worldlens_negative_mode == "episode_balanced":
-                    same_episode_starts = self._sample_same_episode_starts(
-                        local_anchor_idx + worldlens_start, worldlens_scale, total_frames)
-                cross_scale_status = self._cross_scale_status(
-                    local_anchor_idx + worldlens_start, worldlens_scale, total_frames, ep_meta['hdf5_path'])
-                if cross_scale_status.get("extend") == "ok":
-                    # Only the L frames after the positive; the positive frames are reused.
-                    query_indices['cross_scale_extension_frames'] = list(range(
-                        local_anchor_idx + worldlens_start + worldlens_scale + 1,
-                        local_anchor_idx + worldlens_start + 2 * worldlens_scale + 1))
-                if self.worldlens_negative_mode == "episode_balanced" and same_episode_starts:
+                same_episode_starts = self._sample_same_episode_starts(
+                    local_anchor_idx + worldlens_start, worldlens_scale, total_frames)
+                if same_episode_starts:
                     query_indices['same_episode_frames'] = [
                         frame for start in same_episode_starts
                         for frame in range(start, start + worldlens_scale + 1)]
-                if worldlens_pair is not None:
-                    negative_start = worldlens_pair['negative_abs_start']
-                    query_indices['temporal_negative_frames'] = list(range(
-                        negative_start,
-                        negative_start + worldlens_scale + 1,
-                    ))
-                    if self.worldlens_action_similarity_weighting:
-                        query_indices['temporal_negative_actions'] = list(range(
-                            negative_start, negative_start + worldlens_scale + 1))
-                    far_negative_start = worldlens_pair.get('far_negative_abs_start')
-                    if far_negative_start is not None:
-                        query_indices['far_negative_frames'] = list(range(
-                            far_negative_start,
-                            far_negative_start + worldlens_scale + 1,
-                        ))
-                        if self.worldlens_action_similarity_weighting:
-                            query_indices['far_negative_actions'] = list(range(
-                                far_negative_start,
-                                far_negative_start + worldlens_scale + 1))
 
             # Future frame query index (single frame, anchor + offset)
             if self.use_future_feat:
@@ -1014,8 +566,7 @@ class RobotWinTaskDataset(data.Dataset):
                 ]
 
             data_batch = self._load_hdf5_data(ep_meta['hdf5_path'], query_indices)
-            for key in ('evolution_frames', 'temporal_negative_frames', 'far_negative_frames', 'same_episode_frames',
-                        'cross_scale_extension_frames'):
+            for key in ('evolution_frames', 'same_episode_frames'):
                 if key in query_indices and key not in data_batch:
                     raise KeyError(f'Requested WorldLens frames missing from loader: {key}')
             data_batch.update(padding_mask)
@@ -1054,9 +605,6 @@ class RobotWinTaskDataset(data.Dataset):
                 # Diagnostic metadata only; it is never used as a model input.
                 'task_name': ep_meta['task_name'],
             }
-            if self.use_worldlens:
-                result['worldlens_pair_dropped'] = torch.tensor(
-                    int(worldlens_pair_dropped), dtype=torch.long)
 
             # Future-frame pixel_values (no color augmentation; keep the supervision target clean)
             if self.use_future_feat and 'future_frame' in data_batch:
@@ -1067,59 +615,22 @@ class RobotWinTaskDataset(data.Dataset):
                     future_pixel_values = future_pixel_values.squeeze(0)   # (3, H, W)
                 result['future_pixel_values'] = future_pixel_values
 
-            if worldlens_interval is not None and 'evolution_frames' in data_batch:
-                evolution_np = data_batch['evolution_frames']
-                evolution_normed = np.stack(
-                    [_normalize_image(img) for img in evolution_np], axis=0)
-                result['evolution_pixel_values'] = torch.from_numpy(evolution_normed).float()
+            if worldlens_interval is not None:
+                result['evolution_pixel_values'] = torch.from_numpy(np.stack(
+                    [_normalize_image(img) for img in data_batch['evolution_frames']], axis=0)).float()
                 result['evolution_start'] = worldlens_start
                 result['evolution_scale'] = worldlens_scale
-                if self.worldlens_negative_mode in {"episode_balanced", "paired_batch"}:
-                    result['evolution_episode_uid'] = os.path.realpath(ep_meta['hdf5_path'])
-                    result['evolution_absolute_start'] = int(local_anchor_idx + worldlens_start)
-                    result['evolution_observation_start'] = int(local_anchor_idx)
-                    result['same_episode_negative_starts'] = same_episode_starts
-                    if same_episode_info is not None:
-                        result['same_episode_sampling_info'] = same_episode_info
-                    if cross_scale_status:
-                        result['cross_scale_status'] = cross_scale_status
-                        result['cross_scale_prefix_valid'] = cross_scale_status.get("prefix") == "ok"
-                        result['cross_scale_extension_pixel_values'] = None
-                        if 'cross_scale_extension_frames' in data_batch:
-                            result['cross_scale_extension_pixel_values'] = torch.from_numpy(np.stack([
-                                _normalize_image(img) for img in data_batch['cross_scale_extension_frames']])).float()
-                    result['same_episode_negative_pixel_values'] = []
-                    if same_episode_starts:
-                        images = data_batch['same_episode_frames']
-                        for offset in range(0, len(images), worldlens_scale + 1):
-                            normed = np.stack([_normalize_image(img)
-                                              for img in images[offset:offset + worldlens_scale + 1]])
-                            result['same_episode_negative_pixel_values'].append(torch.from_numpy(normed).float())
-                if (worldlens_pair is not None
-                        and 'temporal_negative_frames' in data_batch):
-                    negative_np = data_batch['temporal_negative_frames']
-                    negative_normed = np.stack(
-                        [_normalize_image(img) for img in negative_np], axis=0)
-                    result['temporal_negative_pixel_values'] = torch.from_numpy(
-                        negative_normed).float()
-                    result['temporal_negative_distance'] = int(
-                        worldlens_pair['negative_distance'])
-                    if self.worldlens_action_similarity_weighting:
-                        result['temporal_negative_actions'] = data_batch[
-                            'temporal_negative_actions']
-                    result['temporal_negative_local_fallback'] = bool(
-                        worldlens_pair['used_global_fallback'])
-                    if 'far_negative_frames' in data_batch:
-                        far_negative_np = data_batch['far_negative_frames']
-                        far_negative_normed = np.stack(
-                            [_normalize_image(img) for img in far_negative_np], axis=0)
-                        result['far_negative_pixel_values'] = torch.from_numpy(
-                            far_negative_normed).float()
-                        result['far_negative_distance'] = int(
-                            worldlens_pair['far_negative_distance'])
-                        if self.worldlens_action_similarity_weighting:
-                            result['far_negative_actions'] = data_batch[
-                                'far_negative_actions']
+                result['evolution_episode_uid'] = os.path.realpath(ep_meta['hdf5_path'])
+                result['evolution_absolute_start'] = int(local_anchor_idx + worldlens_start)
+                result['evolution_observation_start'] = int(local_anchor_idx)
+                result['same_episode_negative_starts'] = same_episode_starts
+                result['same_episode_negative_pixel_values'] = []
+                if same_episode_starts:
+                    images = data_batch['same_episode_frames']
+                    for offset in range(0, len(images), worldlens_scale + 1):
+                        normed = np.stack([_normalize_image(img)
+                                          for img in images[offset:offset + worldlens_scale + 1]])
+                        result['same_episode_negative_pixel_values'].append(torch.from_numpy(normed).float())
 
             # Task condition vector (looked up by the episode's task_name)
             if self.use_task_cond:
@@ -1136,15 +647,8 @@ class RobotWinTaskDataset(data.Dataset):
                 f"forced_scale={forced_scale}: {e}") from e
 
 
-
 def create_dataset(config: Any, val: bool = False):
-    """
-    Factory function: create a RobotWinTaskDataset instance (DINOv3 version)
-    """
-    if config.dataset.get('type', 'robotwin').lower() == 'libero':
-        from .libero_dataset import create_libero_dataset
-        return create_libero_dataset(config, val=val)
-
+    """Factory: create a RobotWinTaskDataset from the OmegaConf config."""
     from omegaconf import OmegaConf
     indices_config = OmegaConf.to_container(config.dataset.indices_config, resolve=True)
 
@@ -1157,58 +661,32 @@ def create_dataset(config: Any, val: bool = False):
         if task_cond_dir is None:
             raise ValueError("model.use_task_cond=True but dataset.task_cond_dir is not set")
 
-    # Future feature prediction (optional): whether to fetch a future frame
     ff_cfg = config.model.get('future_feat', {})
-    use_future_feat = ff_cfg.get('enabled', False) if ff_cfg else False
-    future_frame_offset = config.dataset.get('future_frame_offset', None)
-
     worldlens_cfg = config.model.get('worldlens', {})
-    use_worldlens = bool(worldlens_cfg.get('enabled', False)) if worldlens_cfg else False
-    worldlens_scales = list(config.training.get('worldlens_scales', [1, 2, 4, 8, 16]))
-    worldlens_sample_ratio = float(config.training.get('worldlens_sample_ratio', 0.25))
-    worldlens_scale_sampling = str(config.training.get('worldlens_scale_sampling', 'uniform'))
-    worldlens_sampling_balance = str(config.training.get('worldlens_sampling_balance', 'none'))
-    worldlens_negative_mode = str(config.training.get('worldlens_negative_mode', 'batch'))
-    worldlens_negative_window_multiplier = int(
-        config.training.get('worldlens_negative_window_multiplier', 4))
-    worldlens_negative_window_max = int(
-        config.training.get('worldlens_negative_window_max', 32))
-    worldlens_scale_probs = config.training.get('worldlens_scale_probs', None)
-    if worldlens_scale_probs is not None:
-        worldlens_scale_probs = list(worldlens_scale_probs)
+    training = config.training
+    return RobotWinTaskDataset(
+        dataset_dir=config.dataset.dataset_dir,
+        indices_config=indices_config,
+        val=val,
+        image_aug=config.dataset.image_aug and not val,
+        camera_names=list(config.dataset.camera_names),
+        data_mode=config.dataset.data_mode,
+        image_size=image_size,
+        task_cond_dir=task_cond_dir,
+        use_future_feat=bool(ff_cfg.get('enabled', False)) if ff_cfg else False,
+        future_frame_offset=config.dataset.get('future_frame_offset', None),
+        use_worldlens=bool(worldlens_cfg.get('enabled', False)) if worldlens_cfg else False,
+        worldlens_scales=list(training.worldlens_scales),
+        worldlens_sample_ratio=float(training.worldlens_sample_ratio),
+        worldlens_num_same_episode_negatives=int(training.worldlens_num_same_episode_negatives),
+        worldlens_negative_exclusion_multiplier=int(training.worldlens_negative_exclusion_multiplier),
+    )
 
-    params = {
-        'dataset_dir': config.dataset.dataset_dir,
-        'indices_config': indices_config,
-        'val': val,
-        'image_aug': config.dataset.image_aug and not val,
-        'camera_names': list(config.dataset.camera_names),
-        'data_mode': config.dataset.data_mode,
-        'image_size': image_size,
-        'task_cond_dir': task_cond_dir,
-        'use_future_feat': use_future_feat,
-        'future_frame_offset': future_frame_offset,
-        'task_set': config.dataset.get('task_set', '50'),
-        'use_worldlens': use_worldlens,
-        'worldlens_scales': worldlens_scales,
-        'worldlens_sample_ratio': worldlens_sample_ratio,
-        'worldlens_scale_sampling': worldlens_scale_sampling,
-        'worldlens_scale_probs': worldlens_scale_probs,
-        'worldlens_sampling_balance': worldlens_sampling_balance,
-        'worldlens_negative_mode': worldlens_negative_mode,
-        'worldlens_negative_window_multiplier': worldlens_negative_window_multiplier,
-        'worldlens_negative_window_max': worldlens_negative_window_max,
-        'worldlens_action_similarity_weighting': bool(config.training.get(
-            'worldlens_action_similarity_weighting', False)),
-        'worldlens_num_same_episode_negatives': int(config.training.get('worldlens_num_same_episode_negatives', 4)),
-        'worldlens_negative_exclusion_multiplier': int(config.training.get('worldlens_negative_exclusion_multiplier', 2)),
-        'worldlens_same_episode_sampling': str(config.training.get('worldlens_same_episode_sampling', 'uniform')),
-        'worldlens_same_episode_action_min_rel': float(config.training.get('worldlens_same_episode_action_min_rel', 0.25)),
-        'worldlens_cross_scale_negatives': tuple(config.training.get('worldlens_cross_scale_negatives', ()) or ()),
-        'worldlens_cross_scale_min_motion': float(config.training.get('worldlens_cross_scale_min_motion', 0.25)),
-    }
 
-    return RobotWinTaskDataset(**params)
+WORLDLENS_LIST_KEYS = (
+    'evolution_pixel_values', 'evolution_episode_uid', 'evolution_absolute_start',
+    'evolution_observation_start', 'same_episode_negative_starts', 'same_episode_negative_pixel_values',
+)
 
 
 def collate_fn(batch: List[Optional[Dict[str, Any]]]) -> Optional[Dict[str, Any]]:
@@ -1217,112 +695,32 @@ def collate_fn(batch: List[Optional[Dict[str, Any]]]) -> Optional[Dict[str, Any]
         return None
 
     result = {}
-    worldlens_keys = {
-        'evolution_pixel_values', 'temporal_negative_pixel_values',
-        'far_negative_pixel_values',
-        'evolution_start', 'evolution_scale', 'temporal_negative_distance',
-        'far_negative_distance', 'temporal_negative_local_fallback',
-        'temporal_negative_actions', 'far_negative_actions',
-        'evolution_episode_uid', 'evolution_absolute_start', 'evolution_observation_start',
-        'same_episode_negative_starts', 'same_episode_negative_pixel_values',
-        'same_episode_sampling_info',
-        'cross_scale_status', 'cross_scale_prefix_valid', 'cross_scale_extension_pixel_values',
-    }
-    keys = [key for key in batch[0].keys() if key not in worldlens_keys]
-
-    for key in keys:
+    worldlens_keys = {*WORLDLENS_LIST_KEYS, 'evolution_start', 'evolution_scale'}
+    for key in (key for key in batch[0].keys() if key not in worldlens_keys):
         val = batch[0][key]
         if isinstance(val, torch.Tensor):
             result[key] = torch.stack([sample[key] for sample in batch])
         elif val is None:
             result[key] = None
         else:
-            # Skip unknown types
             result[key] = [sample[key] for sample in batch]
 
-    worldlens_samples = [
-        (batch_idx, sample) for batch_idx, sample in enumerate(batch)
-        if sample.get('evolution_pixel_values') is not None
-    ]
-    if worldlens_samples:
-        balanced = ['evolution_episode_uid' in sample for _, sample in worldlens_samples]
-        if any(balanced):
-            if not all(balanced):
-                raise ValueError("Cannot mix episode_balanced and legacy WorldLens samples")
-            for key in ('evolution_episode_uid', 'evolution_absolute_start', 'evolution_observation_start',
-                        'same_episode_negative_starts', 'same_episode_negative_pixel_values'):
-                result[key] = [sample[key] for _, sample in worldlens_samples]
-            result['same_episode_sampling_info'] = [
-                sample.get('same_episode_sampling_info') for _, sample in worldlens_samples]
-            for key in ('cross_scale_status', 'cross_scale_prefix_valid', 'cross_scale_extension_pixel_values'):
-                result[key] = [sample.get(key) for _, sample in worldlens_samples]
-        result['evolution_pixel_values'] = [
-            sample['evolution_pixel_values'] for _, sample in worldlens_samples]
-        temporal_negative_samples = [
-            sample.get('temporal_negative_pixel_values')
-            for _, sample in worldlens_samples
-        ]
-        has_temporal_negatives = all(
-            sample is not None for sample in temporal_negative_samples)
-        if any(sample is not None for sample in temporal_negative_samples) \
-                and not has_temporal_negatives:
-            raise ValueError(
-                "A WorldLens batch cannot mix batch-negative and episode-local samples")
-        result['temporal_negative_pixel_values'] = (
-            temporal_negative_samples if has_temporal_negatives else None)
-        temporal_action_samples = [
-            sample.get('temporal_negative_actions') for _, sample in worldlens_samples]
-        has_temporal_actions = all(
-            sample is not None for sample in temporal_action_samples)
-        result['temporal_negative_actions'] = (
-            temporal_action_samples if has_temporal_actions else None)
-        far_negative_samples = [
-            sample.get('far_negative_pixel_values')
-            for _, sample in worldlens_samples
-        ]
-        has_far_negatives = all(
-            sample is not None for sample in far_negative_samples)
-        if any(sample is not None for sample in far_negative_samples) \
-                and not has_far_negatives:
-            raise ValueError(
-                "A WorldLens batch cannot mix samples with and without far negatives")
-        result['far_negative_pixel_values'] = (
-            far_negative_samples if has_far_negatives else None)
-        far_action_samples = [
-            sample.get('far_negative_actions') for _, sample in worldlens_samples]
-        has_far_actions = all(sample is not None for sample in far_action_samples)
-        result['far_negative_actions'] = (
-            far_action_samples if has_far_actions else None)
+    # WorldLens anchors: ragged lists over the anchors of this batch, plus their batch rows.
+    anchors = [(batch_idx, sample) for batch_idx, sample in enumerate(batch)
+               if sample.get('evolution_pixel_values') is not None]
+    if anchors:
+        for key in WORLDLENS_LIST_KEYS:
+            result[key] = [sample[key] for _, sample in anchors]
         result['evolution_batch_indices'] = torch.tensor(
-            [batch_idx for batch_idx, _ in worldlens_samples], dtype=torch.long)
+            [batch_idx for batch_idx, _ in anchors], dtype=torch.long)
         result['evolution_starts'] = torch.tensor(
-            [sample['evolution_start'] for _, sample in worldlens_samples], dtype=torch.long)
+            [sample['evolution_start'] for _, sample in anchors], dtype=torch.long)
         result['evolution_scales'] = torch.tensor(
-            [sample['evolution_scale'] for _, sample in worldlens_samples], dtype=torch.long)
-        result['temporal_negative_distances'] = (
-            torch.tensor([
-                sample['temporal_negative_distance'] for _, sample in worldlens_samples
-            ], dtype=torch.long) if has_temporal_negatives else None)
-        result['temporal_negative_local_fallbacks'] = (
-            torch.tensor([
-                sample['temporal_negative_local_fallback']
-                for _, sample in worldlens_samples
-            ], dtype=torch.bool) if has_temporal_negatives else None)
-        result['far_negative_distances'] = (
-            torch.tensor([
-                sample['far_negative_distance'] for _, sample in worldlens_samples
-            ], dtype=torch.long) if has_far_negatives else None)
+            [sample['evolution_scale'] for _, sample in anchors], dtype=torch.long)
     else:
         result['evolution_pixel_values'] = None
         result['evolution_batch_indices'] = None
         result['evolution_starts'] = None
         result['evolution_scales'] = None
-        result['temporal_negative_pixel_values'] = None
-        result['far_negative_pixel_values'] = None
-        result['temporal_negative_actions'] = None
-        result['far_negative_actions'] = None
-        result['temporal_negative_distances'] = None
-        result['far_negative_distances'] = None
-        result['temporal_negative_local_fallbacks'] = None
 
     return result

@@ -37,7 +37,7 @@ case "${MODE}" in
   *) echo "MODE must be worldlens or baseline" >&2; exit 2 ;;
 esac
 
-args=(--config "${CONFIG}" --exp-name "${EXP_NAME}" --data-dir "${DATA}/robotwin50" --task-set 50 --data-mode clean
+args=(--config "${CONFIG}" --exp-name "${EXP_NAME}" --data-dir "${DATA}/robotwin50" --data-mode clean
       --num-workers "${NUM_WORKERS:-12}" --fsdp-devices "${FSDP_DEVICES}")
 [[ "${RESUME:-false}" == true ]] && args+=(--resume)
 [[ "${SMOKE:-false}" == true ]] && args+=(--max-steps-this-run 20 --log-interval 1 --overwrite --no-keep-eval-params --save-interval 1000000)

@@ -36,7 +36,7 @@ NAME="${CONFIG}_${EXP_NAME}_step$(basename "${CHECKPOINT}")"
 TASK_CONFIG="${TASK_CONFIG:-demo_clean}"
 OUT="${OUT_DIR:-${RUNS}/eval/pi05/${NAME}/${TASK_CONFIG}/$(date +%Y%m%d_%H%M%S)}"
 PORT="${PORT_BASE:-$((8100 + RANDOM % 500))}"
-export GPUS="${GPUS:-0}" TASKS="${TASKS:-$(ls "${ROOT}/lila/data-500-taskcond" | grep -v '\.json$' | tr '\n' ' ')}"
+export GPUS="${GPUS:-0}" TASKS="${TASKS:-$(tr '\n' ' ' < "${ROOT}/scripts/robotwin/tasks.txt")}"
 
 run() {
   set -euo pipefail

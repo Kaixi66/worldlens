@@ -22,28 +22,19 @@ import openpi.shared.normalize as _normalize
 import openpi.training.config as _config
 import openpi.transforms as _transforms
 
-TASK_SETS = {
-    "10": (
-        "adjust_bottle", "grab_roller", "hanging_mug", "move_stapler_pad", "open_microwave",
-        "press_stapler", "scan_object", "stack_blocks_two", "stamp_seal", "turn_switch",
-    ),
-}
-
 
 @dataclasses.dataclass
 class Args:
     config: str = "pi05_robotwin50"
     data_dir: str = os.environ.get("ROBOTWIN_DATA", "data/robotwin50")
-    task_set: str = "50"
     data_mode: str = "clean"
     stride: int = 1
 
 
-def episodes(root: pathlib.Path, task_set: str, data_mode: str):
-    tasks = TASK_SETS.get(task_set)  # "50": every task directory under root
+def episodes(root: pathlib.Path, data_mode: str):
     splits = ["demo_clean", "demo_randomized"] if data_mode == "both" else [f"demo_{data_mode}"]
     for task_dir in sorted(d for d in root.iterdir() if d.is_dir()):
-        if task_dir.name.startswith(".") or (tasks is not None and task_dir.name not in tasks):
+        if task_dir.name.startswith("."):
             continue
         for split in splits:
             yield from sorted((task_dir / split / "data").glob("episode*.hdf5"))
@@ -57,7 +48,7 @@ def main(args: Args):
     dummy = np.zeros((3, 8, 8), dtype=np.uint8)
     stats = {"state": _normalize.RunningStats(), "actions": _normalize.RunningStats()}
 
-    files = list(episodes(pathlib.Path(args.data_dir), args.task_set, args.data_mode))
+    files = list(episodes(pathlib.Path(args.data_dir), args.data_mode))
     if not files:
         raise FileNotFoundError(f"No episodes under {args.data_dir}")
     for path in tqdm.tqdm(files, desc="episodes"):

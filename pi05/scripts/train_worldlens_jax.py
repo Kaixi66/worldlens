@@ -58,7 +58,6 @@ class Args:
     exp_name: str
     config: str = "pi05_robotwin50_worldlens"
     data_dir: str = os.environ.get("ROBOTWIN_DATA", "data/robotwin50")  # processed 50-task RoboTwin HDF5 root
-    task_set: str = "50"
     data_mode: str = "clean"  # clean = RoboTwin leaderboard co-train data (50 clean/task); both = + randomized
     batch_size: int | None = None
     num_train_steps: int | None = None
@@ -241,7 +240,7 @@ def main(args: Args):
         *data_config.model_transforms.inputs])
     image_wh = worldlens_cfg.dino_image_size if worldlens_cfg else (320, 240)
     dataset = RoboTwinPi05JaxDataset(
-        args.data_dir, action_horizon=cfg.model.action_horizon, task_set=args.task_set, data_mode=args.data_mode,
+        args.data_dir, action_horizon=cfg.model.action_horizon, data_mode=args.data_mode,
         worldlens=worldlens_cfg, anchors_ratio=max(anchors, 1) / cfg.batch_size, image_size=image_wh)
     dataset.pi_transform = transform
     seed = cfg.seed + int(start_hint or 0)  # a resumed run draws a fresh sample order

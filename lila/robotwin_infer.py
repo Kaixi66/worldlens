@@ -347,16 +347,3 @@ class ActionRecorder:
         plt.close(fig)
         self.actions = []
 
-
-if __name__ == "__main__":
-    agent = RobotWinInference(
-        config_path="./configs/robotwin_all.yaml",
-        checkpoint_path="./checkpoints_vla/sft_2026-07-25_22-40-05/checkpoint_epoch_3.pt",
-        norm_stats_path="./utils/stat-500-all.json",
-    )
-    # Simulated environment loop:
-    # obs = env.reset()
-    # agent.reset()
-    # for i in range(100):
-    #     action = agent.step(obs)
-    #     obs, _, _, _ = env.step(action)
