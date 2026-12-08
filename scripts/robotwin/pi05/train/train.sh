@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # pi0.5 (+ WorldLens) 训练（openpi JAX，单进程多卡）。RoboTwin 2.0 50 任务联合训练，只用 demo_clean（每任务 50 条）。
-# 配方 = 基于 RoboTwin pi05_aloha_full_base 的低成本研究配置：全量微调，global batch 32，30k 步。
+# 配方 = 基于 RoboTwin pi05_aloha_full_base 的全量微调，global batch 64，20k 步。
 #
 #   MODE=worldlens GPUS=0,1 bash scripts/robotwin/pi05/train/train.sh
 #   MODE=baseline  GPUS=2,3 bash scripts/robotwin/pi05/train/train.sh
 #
 # 选项：BACKGROUND=true  RESUME=true  SMOKE=true（20 步测试，不保存）  FSDP_DEVICES=4（显存 < 80GB 时）
-#       EXP_NAME=worldlens_v1_bs32_30k  --dry-run
+#       EXP_NAME=worldlens_v1_bs64_20k  --dry-run
 #       其余参数传给 train_worldlens_jax.py，如 --lambda-worldlens 0.005
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../.." && pwd)"
@@ -26,7 +26,7 @@ DEFAULT_FSDP=2
 [[ "${GPUS}" == *,* ]] || DEFAULT_FSDP=1
 export FSDP_DEVICES="${FSDP_DEVICES:-${DEFAULT_FSDP}}"
 # Separate the fixed Full SFT recipe from older checkpoints.
-EXP_NAME="${EXP_NAME:-${MODE}_v1_bs32_30k}"
+EXP_NAME="${EXP_NAME:-${MODE}_v1_bs64_20k}"
 [[ "${LORA:-false}" != true ]] || { echo "LoRA is no longer supported for RoboTwin pi0.5; use Full SFT." >&2; exit 2; }
 DRY_RUN=false; extra=()
 for a in "$@"; do [[ "$a" == --dry-run ]] && DRY_RUN=true || extra+=("$a"); done

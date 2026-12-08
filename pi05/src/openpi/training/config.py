@@ -768,8 +768,8 @@ _CONFIGS = [
     # Trained with scripts/train_worldlens_jax.py. Data: 50 tasks x 50 demo_clean episodes (the RoboTwin leaderboard
     # co-train data) after the WorldLens/LiLa outlier + stationary-segment cleaning, see the repo README.
     #
-    # Full fine-tuning is adapted from RoboTwin's `pi05_aloha_full_base`: pi05_base init, global batch 32,
-    # 30k steps (instead of the upstream template's 64/20k), EMA 0.99, AdamW + cosine LR
+    # Full fine-tuning is adapted from RoboTwin's `pi05_aloha_full_base`: pi05_base init, global batch 64,
+    # 20k updates, EMA 0.99, AdamW + cosine LR
     # (1k warmup, peak 2.5e-5 -> 2.5e-6 over 30k steps), adapt_to_pi=False, delta joint actions,
     # prompt = episode instruction. Default FSDP group is 2; override FSDP_DEVICES to match hardware.
     # `pi05_robotwin50_worldlens` only adds the WorldLens (V7.12 by default) auxiliary loss.
@@ -787,8 +787,8 @@ _CONFIGS = [
                 ),
             ),
             weight_loader=_loader_cls(os.environ.get("PI05_BASE_PARAMS", "gs://openpi-assets/checkpoints/pi05_base/params")),
-            num_train_steps=30_000,
-            batch_size=32,
+            num_train_steps=20_000,
+            batch_size=64,
             save_interval=10_000,
             keep_period=None,
             log_interval=100,

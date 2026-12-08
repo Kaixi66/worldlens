@@ -13,9 +13,9 @@ trained jointly on **all 50 tasks of RoboTwin 2.0** (one model for all tasks) an
 |---|---|---|
 | Backbone | LiLa-WAM (PyTorch) | pi0.5 (Physical Intelligence openpi, **JAX**) |
 | Training data | **clean + randomized**: 50 demo_clean + 200 demo_randomized episodes per task | **clean only**: 50 demo_clean episodes per task (the RoboTwin leaderboard training data); no randomized data |
-| Recipe | Same as our earlier 10-task experiments: Stage 1, 12 epochs, batch 128, lr 2e-4 → 5e-5 | Adapted from RoboTwin `pi05_aloha_full_base`: full fine-tuning, global batch 32, 30k steps |
+| Recipe | Same as our earlier 10-task experiments: Stage 1, 12 epochs, batch 128, lr 2e-4 → 5e-5 | Adapted from RoboTwin `pi05_aloha_full_base`: full fine-tuning, global batch 64, 20k steps |
 | Baseline | Same config with WorldLens disabled | Same config without the WorldLens loss |
-| WorldLens | V7.12: λ = 0.01, ~1/8 of the samples are anchors, 1 same-episode + 4 cross-episode negatives | Same candidates; 8 anchors per batch of 32 (so every anchor has 4 cross-episode negatives) |
+| WorldLens | V7.12: λ = 0.01, ~1/8 of the samples are anchors, 1 same-episode + 4 cross-episode negatives | Same candidates, with 8 anchors per batch of 64 |
 
 Result so far (10 tasks): LiLa-WAM baseline 68.6% → **+ WorldLens V7.12 73.2%** (see [docs/](docs/)).
 
@@ -315,32 +315,30 @@ MODE=worldlens VERSION=v720 bash scripts/robotwin/lila/train/train.sh           
 
 ### 4.2 pi0.5
 
-- All GPUs in `GPUS` are used (default `0,1`); global batch 32 must be divisible by the device count. WorldLens
+- All GPUs in `GPUS` are used (default `0,1`); global batch 64 must be divisible by the device count. WorldLens
   uses 8 anchors per batch by default, which must also be divisible by the device count (1, 2, 4 or 8 GPUs).
-  Cross-episode negatives are the other anchors' world paths, so V7.12's 4 cross-episode negatives need at least
-  5 anchors; at batch 32 the LiLa ratio of 1/8 would give only 4 anchors (3 negatives), hence the floor of 8.
+  The default uses the 1/8 anchor ratio. V7.12 uses 4 cross-episode negatives per anchor.
   `train_log.jsonl` reports `worldlens_cross_count` (should be 4.0).
 - **Memory**: start with two A100/H100 80 GB GPUs and `FSDP_DEVICES=2` (the launcher default for multiple GPUs).
   For four 40/48 GB GPUs, try `FSDP_DEVICES=4`. With a single GPU the launcher defaults to `FSDP_DEVICES=1`;
-  fit and speed are not guaranteed. FSDP must divide the visible GPU count. Eight-GPU WorldLens runs require
-  an explicit compatible anchor count (e.g. 8), which changes the anchor ratio and is not the default recipe.
+  fit and speed are not guaranteed. FSDP must divide the visible GPU count.
   Run a smoke test before committing to a long rental.
 - **On a new cluster, run a smoke test first** (20 steps, nothing saved; shows loss, memory and speed within
   minutes; the first step compiles for a few minutes):
   ```bash
   MODE=worldlens GPUS=0,1 SMOKE=true bash scripts/robotwin/pi05/train/train.sh
   ```
-- Output: `$WORLDLENS_RUNS/pi05/<config>/<EXP_NAME>/`, with default full-FT EXP_NAME `baseline_v1_bs32_30k` / `worldlens_v1_bs32_30k`:
+- Output: `$WORLDLENS_RUNS/pi05/<config>/<EXP_NAME>/`, with default full-FT EXP_NAME `baseline_v1_bs64_20k` / `worldlens_v1_bs64_20k`:
   - `train_log.jsonl`: one row every 100 steps (loss, grad_norm, sec_per_step; WorldLens runs also log
     worldlens_loss, worldlens_candidate_acc, …). Follow it with
-    `tail -f $WORLDLENS_RUNS/pi05/pi05_robotwin50_worldlens/worldlens_v1_bs32_30k/train_log.jsonl`;
+    `tail -f $WORLDLENS_RUNS/pi05/pi05_robotwin50_worldlens/worldlens_v1_bs64_20k/train_log.jsonl`;
   - `<step>/`: latest full training state for resuming (only the latest is kept);
-  - `eval/<step>/`: inference weights of every save (10k, 20k and the last step), used by evaluation;
+  - `eval/<step>/`: inference weights of every save (10k and the final step, indexed as 19999), used by evaluation;
   - run logs: `$WORLDLENS_RUNS/pi05/logs/`.
-- **Resuming**: add `RESUME=true` for a run with the same recipe and experiment name. Older training recipes
-  are no longer supported by this launcher; do not resume their checkpoints into the fixed Full SFT recipe.
+- **Resuming**: set `RESUME=true` and use the original experiment name and recipe. For a previous batch 32,
+  30k run, set `EXP_NAME` to that run's name and pass `--batch-size 32 --num-train-steps 30000`.
 - WorldLens hyperparameters: append e.g. `--lambda-worldlens 0.005`, `--anchors-per-batch 16`, `--worldlens-lr-scale 1`.
-- Both modes use the same fixed Full SFT recipe: global batch 32, 30k steps. The training entry point rejects other batch sizes or step counts.
+- Both modes default to the same Full SFT recipe with a global batch of 64 and 20k steps.
 
 ### 4.3 Slurm
 
@@ -403,7 +401,7 @@ GPU type; compare per-task results, not only the average. See section 4 of
 | Score / temperature | negative squared L2 / 0.07 | `training.worldlens_temperature` | `temperature` |
 | Negatives | 1 same-episode path (≥ 2L away) + 4 cross-episode paths | `worldlens_num_same_episode_negatives: 1`, `worldlens_num_cross_episode_negatives: 4`, `worldlens_negative_exclusion_multiplier: 2` | `num_same_episode_negatives`, `num_cross_episode_negatives`, `negative_exclusion_multiplier` |
 | Scales | {1, 2, 4, 8, 16}, one per batch | `worldlens_scales` | `scales` |
-| Anchors | ~1/8 of the samples, balanced over tasks → episodes | `worldlens_sample_ratio: 0.125` | `max(round(B/8), 8)` = 8 at batch 32 (or `--anchors-per-batch`) |
+| Anchors | ~1/8 of the samples, balanced over tasks → episodes | `worldlens_sample_ratio: 0.125` | `max(round(B/8), 8)` = 8 at batch 64 (or `--anchors-per-batch`) |
 | Loss weight | λ = 0.01, linear warmup over the first 5% of steps | `training.lambda_worldlens`, `worldlens_warmup_ratio` | `lambda_worldlens`, `warmup_ratio` |
 | WorldLens module LR | LiLa: same as the model; pi0.5: policy LR × 4 | `worldlens_qformer_lr_scale: 1.0` | `lr_scale=4.0` |
 
@@ -434,7 +432,7 @@ task → episode anchor balancing, encoded world signatures reused as cross-epis
 |---|---|
 | Initialization | `pi05_base` |
 | Fine-tuning | full |
-| Batch / steps | 32 (global) / 30,000 |
+| Batch / steps | 64 (global) / 20,000 |
 | Optimization | AdamW (β1 0.9, β2 0.95, wd 1e-10, grad clip 1.0), cosine lr: 1k warmup, peak 2.5e-5, decay to 2.5e-6 (decay_steps 30k) |
 | EMA | 0.99 |
 | Data | 50 tasks × 50 demo_clean episodes (no randomized data); state = joint angles q[t], actions = q[t+1..t+50] (delta joint actions); three cameras; prompt = episode instruction; `adapt_to_pi=False`; quantile normalization |

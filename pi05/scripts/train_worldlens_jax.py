@@ -187,16 +187,30 @@ def main(args: Args):
     logging.info(f"Running on: {platform.node()} devices={jax.devices()}")
     if args.config not in ("pi05_robotwin50", "pi05_robotwin50_worldlens"):
         raise ValueError("RoboTwin pi0.5 supports only the baseline and WorldLens Full SFT configs.")
-    if args.batch_size not in (None, 32) or args.num_train_steps not in (None, 30_000):
-        raise ValueError("RoboTwin pi0.5 Full SFT uses global batch size 32 and 30,000 training steps.")
     cfg = _config.get_config(args.config)
-    if cfg.batch_size != 32 or cfg.num_train_steps != 30_000:
-        raise ValueError("Unexpected RoboTwin pi0.5 recipe: expected global batch 32 and 30,000 steps.")
-    rep = {"exp_name": args.exp_name, "resume": args.resume, "overwrite": args.overwrite}
+    batch_size = cfg.batch_size if args.batch_size is None else args.batch_size
+    num_train_steps = cfg.num_train_steps if args.num_train_steps is None else args.num_train_steps
+    if (batch_size, num_train_steps) not in ((cfg.batch_size, cfg.num_train_steps), (32, 30_000)):
+        raise ValueError(
+            f"RoboTwin pi0.5 Full SFT supports batch {cfg.batch_size} with {cfg.num_train_steps:,} steps, "
+            "or batch 32 with 30,000 steps for earlier runs."
+        )
+    rep = {
+        "exp_name": args.exp_name,
+        "resume": args.resume,
+        "overwrite": args.overwrite,
+        "batch_size": batch_size,
+        "num_train_steps": num_train_steps,
+    }
     for k in ("save_interval", "log_interval", "fsdp_devices", "seed"):
         if getattr(args, k) is not None:
             rep[k] = getattr(args, k)
     cfg = dataclasses.replace(cfg, **rep)
+    run_args_path = cfg.checkpoint_dir / "run_args.json"
+    if args.resume and run_args_path.is_file():
+        previous = json.loads(run_args_path.read_text())
+        if (previous["batch_size"], previous["num_train_steps"]) != (cfg.batch_size, cfg.num_train_steps):
+            raise ValueError("Resume with the batch size and training steps recorded in run_args.json.")
     worldlens_on = isinstance(cfg.model, Pi0WorldLensConfig) and cfg.model.worldlens.enabled
     if worldlens_on:
         lrep = {k: v for k, v in (("lambda_worldlens", args.lambda_worldlens), ("anchors_per_batch", args.anchors_per_batch),
@@ -226,7 +240,7 @@ def main(args: Args):
         cfg.checkpoint_dir, keep_period=cfg.keep_period, overwrite=cfg.overwrite, resume=cfg.resume)
     official.init_wandb(cfg, resuming=resuming, enabled=cfg.wandb_enabled)
     start_hint = ckpt_mgr.latest_step() if resuming else 0
-    (cfg.checkpoint_dir / "run_args.json").write_text(json.dumps(
+    run_args_path.write_text(json.dumps(
         {"args": dataclasses.asdict(args), "worldlens": dataclasses.asdict(worldlens_cfg) if worldlens_cfg else None,
          "batch_size": cfg.batch_size, "num_train_steps": cfg.num_train_steps}, indent=2, default=str))
 

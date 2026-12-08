@@ -14,7 +14,7 @@ V7.12 完全一致。
 | `pi05/src/openpi/worldlens/robotwin_data.py` | 直接读 RoboTwin HDF5；**复用 `lila/dataloader/dataset.py` 的数据集和采样代码**，episode、anchor、负样本的采样规则与 LiLa 完全一致 |
 | `pi05/src/openpi/worldlens/robotwin_data_jax.py` | 固定形状的 batch（每 batch 恰好 A 个 anchor）、跨 episode 候选 |
 | `pi05/scripts/train_worldlens_jax.py` | 训练入口。baseline 直接用 openpi 官方 `train_step`；WorldLens 只换 loss |
-| `pi05/src/openpi/training/config.py` | `pi05_robotwin50`、`pi05_robotwin50_worldlens`（仅 Full SFT，global batch 32、30k 步） |
+| `pi05/src/openpi/training/config.py` | `pi05_robotwin50`、`pi05_robotwin50_worldlens`（仅 Full SFT，global batch 64、20k 步） |
 | `pi05/robotwin_client/robotwin_infer.py` | RoboTwin 评测 bridge 的 pi0.5 客户端（websocket 连 `serve_policy.py`） |
 
 ## 2. 和 LiLa 版完全相同的部分
@@ -40,8 +40,8 @@ V7.12 完全一致。
 | DINOv3 | HF transformers | 纯 JAX 重写（`jax_dinov3.py`） | 放进同一个 jit；不需要在 JAX 进程里装 torch 版 DINO |
 | 总损失 | flow + 0.5·future + λ·WorldLens | flow + λ·WorldLens | pi0.5 没有 future-feature 头 |
 
-基于 RoboTwin `policy/pi05` 的 `pi05_aloha_full_base` 调整后的唯一训练配方：pi05_base 初始化、Full SFT、
-global batch 32、30k 步、EMA 0.99、AdamW（b2=0.95，梯度裁剪 1.0）、cosine 学习率（1k warmup，峰值 2.5e-5，衰减到 2.5e-6，
+基于 RoboTwin `policy/pi05` 的 `pi05_aloha_full_base` 训练配方：pi05_base 初始化、Full SFT、
+global batch 64、20k 步、EMA 0.99、AdamW（b2=0.95，梯度裁剪 1.0）、cosine 学习率（1k warmup，峰值 2.5e-5，衰减到 2.5e-6，
 decay_steps 30k）、`adapt_to_pi=False`、delta 关节动作、quantile 归一化、prompt = episode 的指令。
 默认双卡 `FSDP_DEVICES=2`（单卡启动时为 1）；按硬件调整分片数，不改变训练超参数。
 
@@ -71,5 +71,5 @@ right→cam_right_wrist，prompt 为该 episode 随机一条 "seen" 指令。与
 3. **checkpoint 恢复失败**：同样因为 Q-Former 的层放在 list 里，Orbax 保存再读回后整数键变成字符串（`'0'`），
    `serve_policy` 加载时 pytree 结构不一致。改为具名属性 `layer_0`、`layer_1`，参数路径里不再有整数键。
 
-**还没验证的**：当前 Full SFT 配方（global batch 32、30k 步，多卡、FSDP）下的 WorldLens 完整训练（上述 LoRA 结果为历史验证）。
+**还没验证的**：当前 Full SFT 配方（global batch 64、20k 步，多卡、FSDP）下的 WorldLens 完整训练（上述 LoRA 结果为历史验证）。
 第一次在新集群上跑时先用 `SMOKE=true`。

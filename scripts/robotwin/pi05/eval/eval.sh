@@ -7,7 +7,7 @@
 #   MODE=baseline  GPUS=4,5,6,7 bash scripts/robotwin/pi05/eval/eval.sh
 #
 # 选项：BACKGROUND=true  TASKS="adjust_bottle stamp_seal"  TEST_NUM=100  TASK_CONFIG=demo_randomized  SAVE_VIDEOS=1
-#       EXP_NAME=worldlens_v1_bs32_30k  STEP=29999  CHECKPOINT=/path/to/eval/<step>
+#       EXP_NAME=worldlens_v1_bs64_20k  STEP=19999  CHECKPOINT=/path/to/eval/<step>
 # 结果：<OUT>/summary.txt
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../.." && pwd)"
@@ -26,7 +26,7 @@ case "${MODE}" in
   *) echo "MODE must be worldlens or baseline" >&2; exit 2 ;;
 esac
 [[ "${LORA:-false}" != true ]] || { echo "LoRA is no longer supported for RoboTwin pi0.5; use Full SFT." >&2; exit 2; }
-EXP_NAME="${EXP_NAME:-${MODE}_v1_bs32_30k}"
+EXP_NAME="${EXP_NAME:-${MODE}_v1_bs64_20k}"
 if [[ -z "${CHECKPOINT:-}" ]]; then
   STEP="${STEP:-$({ ls "${RUNS}/pi05/${CONFIG}/${EXP_NAME}/eval" 2>/dev/null || true; } | sort -n | tail -1)}"
   CHECKPOINT="${RUNS}/pi05/${CONFIG}/${EXP_NAME}/eval/${STEP}"
