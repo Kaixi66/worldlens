@@ -144,6 +144,20 @@ pi05/.venv/bin/python -c "import jax, openpi.worldlens.pi0_worldlens; print(jax.
 
 This installs into `pi05/.venv` (Python 3.11, JAX 0.5.3 + CUDA 12). The WorldLens code is installed together with openpi.
 
+#### Prebuilt Vast.ai environment
+
+Set Vast.ai's **Image Path:Tag** to `ghcr.io/kaixi66/worldlens:pi05-cu128`. The image contains the locked
+WorldLens and XPolicyLab π₀.₅ training environments. Store data, model weights and runs under `/workspace`.
+
+```bash
+cd /opt/robotwin/worldlens
+export WORLDLENS_DATA=/workspace/data WORLDLENS_CKPT=/workspace/checkpoints WORLDLENS_RUNS=/workspace/runs
+pi05/.venv/bin/python -c 'import jax; print(jax.devices())'
+```
+
+Use the paths described in sections 2 and 3 to place your weights and data. The GitHub Actions workflow
+**Publish Pi0.5 training image** builds and publishes the image from the selected branch or tag.
+
 ---
 
 ## 2. Pretrained weights

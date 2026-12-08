@@ -1,0 +1,52 @@
+name: Publish Pi0.5 training image
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: pi05-ghcr-image
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+
+      - name: Free hosted-runner disk space
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
+
+      - name: Build the image
+        run: |
+          image="ghcr.io/${GITHUB_REPOSITORY,,}:pi05-cu128"
+          docker build --platform linux/amd64 --file Dockerfile.pi05 \
+            --build-arg IMAGE_REVISION="$GITHUB_SHA" --tag "$image" .
+          echo "PI05_IMAGE=$image" >> "$GITHUB_ENV"
+
+      - name: Check both environments in the built container
+        run: |
+          for project in /opt/robotwin/XPolicyLab/policy/Pi_05/openpi /opt/robotwin/worldlens/pi05; do
+            docker run --rm -e JAX_PLATFORMS=cpu --entrypoint "$project/.venv/bin/python" "$PI05_IMAGE" \
+              -c 'import cv2, h5py, jax, torch; from openpi.training import config; assert jax.__version__ == "0.5.3"; assert torch.version.cuda; print(jax.__version__, torch.__version__, h5py.__version__)'
+          done
+          docker run --rm -e JAX_PLATFORMS=cpu -w /opt/robotwin/worldlens/pi05 \
+            --entrypoint /opt/robotwin/worldlens/pi05/.venv/bin/python "$PI05_IMAGE" \
+            scripts/train_worldlens_jax.py --help
+
+      - name: Push to GitHub Container Registry
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          docker push "$PI05_IMAGE"
+          docker buildx imagetools inspect "$PI05_IMAGE"
+          printf 'Image: `%s`\n' "$PI05_IMAGE" >> "$GITHUB_STEP_SUMMARY"

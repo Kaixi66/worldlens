@@ -1,0 +1,41 @@
+# syntax=docker/dockerfile:1
+FROM ghcr.io/astral-sh/uv:0.13.9@sha256:d3b601f0c7b118bc1753febf7c41cc80981df678445e0254284eecf84db79a7d AS uv
+FROM vastai/base-image:stock-ubuntu24.04-py311@sha256:b8f0a4fa0e74584621c46ee308b2e55925c81e4ba75179a5df9ff6bd727497eb
+
+ARG IMAGE_REVISION
+LABEL org.opencontainers.image.source="https://github.com/Kaixi66/worldlens" \
+      org.opencontainers.image.revision="$IMAGE_REVISION" \
+      org.opencontainers.image.description="RoboTwin Pi0.5 and WorldLens training environments"
+
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+ENV GIT_LFS_SKIP_SMUDGE=1 \
+    UV_NO_CACHE=1 \
+    UV_PYTHON_INSTALL_DIR=/opt/robotwin/python
+COPY --from=uv /uv /usr/local/bin/uv
+
+RUN apt-get update \
+    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+        build-essential ca-certificates ffmpeg git libgl1 libglib2.0-0t64 \
+    && apt-get clean \
+    && find /var/lib/apt/lists -maxdepth 1 -type f -delete \
+    && uv python install 3.11.18
+
+WORKDIR /opt/robotwin/XPolicyLab
+RUN git init -q \
+    && git remote add origin https://github.com/XPolicyLab/XPolicyLab.git \
+    && git config remote.origin.promisor true \
+    && git config remote.origin.partialclonefilter blob:none \
+    && git sparse-checkout set policy/Pi_05 \
+    && git fetch -q --depth=1 --filter=blob:none origin 2efa701886027c84eb8134b71d02e851efaa5aa0 \
+    && git checkout -q --detach FETCH_HEAD \
+    && uv sync --project policy/Pi_05/openpi --frozen --no-dev --group lerobot --python 3.11.18 \
+    && uv pip install --python policy/Pi_05/openpi/.venv/bin/python h5py==3.14.0 pytest==8.3.5
+
+WORKDIR /opt/robotwin/worldlens
+COPY pi05 ./pi05
+COPY lila ./lila
+COPY scripts ./scripts
+COPY README.md ./README.md
+RUN uv sync --project pi05 --frozen --no-dev --python 3.11.18
+
+WORKDIR /workspace
