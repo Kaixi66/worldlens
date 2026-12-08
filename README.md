@@ -185,7 +185,30 @@ The data comes from the Hugging Face dataset
 Each task has two zips: `aloha-agilex_clean_50.zip` (50 clean episodes) and `aloha-agilex_randomized_500.zip`
 (500 domain-randomized episodes).
 
-### 3.1 Download, extract, clean (both backbones)
+### 3.1 pi0.5: processed clean-50 set (download only)
+
+pi0.5 trains on the 50 `demo_clean` episodes of each task. The processed set is on Hugging Face:
+[`AAyano/RoboTwin2.0-aloha-agilex-clean50-processed`](https://huggingface.co/datasets/AAyano/RoboTwin2.0-aloha-agilex-clean50-processed)
+(~29 GB, same `<task>/demo_clean/{data,instructions}` layout and HDF5 fields as the original zips).
+
+```bash
+hf download AAyano/RoboTwin2.0-aloha-agilex-clean50-processed --repo-type dataset \
+  --local-dir $WORLDLENS_DATA/robotwin50_clean
+find $WORLDLENS_DATA/robotwin50_clean -path "*demo_clean/data/*.hdf5" | wc -l   # 2438
+```
+
+It was built from `TianxingChen/RoboTwin2.0@3dc3b79` (`dataset/*/aloha-agilex_clean_50.zip`, 2500 episodes):
+
+1. extract `data/` and `instructions/`;
+2. drop the 62 episodes in which an arm joint of `joint_action/vector` (all dims except grippers 6, 13) leaves
+   [-π, π], found with [`pi05/scripts/find_outliers_robotwin.py`](pi05/scripts/find_outliers_robotwin.py) on this
+   data (list: `removed_outliers.tsv` in the dataset);
+3. remove stationary segments with `lila/utils/clean_dataset_stationary.py` (threshold 1e-6, margin 1),
+   452,914 frames remain.
+
+`scripts/robotwin/pi05/train/train.sh` reads `$WORLDLENS_DATA/robotwin50_clean` (override with `PI05_DATA_DIR`).
+
+### 3.2 LiLa: download, extract, clean (clean + randomized)
 
 ```bash
 RAW=$WORLDLENS_DATA/robotwin_raw; DATA=$WORLDLENS_DATA/robotwin50
@@ -203,7 +226,10 @@ for zip in $RAW/dataset/*/aloha-agilex_*.zip; do
   mkdir -p $DATA/$task/$split && mv $DATA/$task/.tmp/$name/{data,instructions} $DATA/$task/$split/ && rm -rf $DATA/$task/.tmp
 done
 
-# (3) remove outliers (429 episodes with joint angles beyond ±π, same as in all previous experiments)
+# (3) remove outliers (429 episodes with joint angles beyond ±π, same as in all previous experiments).
+#     Note: this list was produced on an earlier local copy of the data. On the current HF release it does not
+#     match for demo_clean (only 6 of its 34 clean entries exceed ±π; 56 other clean episodes do), which is why
+#     pi0.5 uses the recomputed set of 3.1. It is kept here so LiLa stays comparable with earlier runs.
 grep -oE "/data/[a-z0-9_]+/demo_(clean|randomized)/data/episode[0-9]+\.hdf5" "lila/utils/outlier_files 500-all.txt" \
   | sed 's#^/data/##' | sort -u | while read -r rel; do
     rm -f "$DATA/$rel" "$DATA/${rel%/data/*}/instructions/$(basename $rel .hdf5).json"; done
@@ -226,7 +252,7 @@ Episode format (`<task>/demo_{clean,randomized}/data/episode<N>.hdf5`):
 | `observation/{head,left,right}_camera/rgb` | one JPEG byte string per frame |
 | `<task>/demo_*/instructions/episode<N>.json` | language instructions (seen / unseen); pi0.5 uses them as prompts |
 
-### 3.2 LiLa training view (LiLa only)
+### 3.3 LiLa training view (LiLa only)
 
 ```bash
 PY=lila/.venv/bin/python
@@ -244,23 +270,25 @@ $PY lila/utils/build_robotwin_subset.py --source $WORLDLENS_DATA/robotwin50 \
 Randomized episodes are taken in episode-index order, skipping episodes with out-of-range joint actions. This is
 exactly the selection rule of the earlier 10-task experiments.
 
-### 3.3 pi0.5 normalization stats (usually not needed)
+### 3.4 pi0.5 normalization stats (usually not needed)
 
-The repository ships `pi05/assets/robotwin/robotwin50_clean/norm_stats.json` (computed from the 2466 clean
-episodes of 3.1). Recompute only if you change the data processing:
+The repository ships `pi05/assets/robotwin/robotwin50_clean/norm_stats.json`, computed from the 2438 episodes of
+the processed set in 3.1. Recompute only if you change the data:
 
 ```bash
 (cd pi05 && JAX_PLATFORMS=cpu .venv/bin/python scripts/compute_norm_stats_robotwin.py --config pi05_robotwin50 \
-  --data-dir $WORLDLENS_DATA/robotwin50 --task-set 50 --data-mode clean)
+  --data-dir $WORLDLENS_DATA/robotwin50_clean --task-set 50 --data-mode clean)
 ```
 
-### 3.4 Resulting layout
+### 3.5 Resulting layout
 
 ```
 $WORLDLENS_DATA/
-├── robotwin50/                      3.1 (pi0.5 reads only demo_clean)
+├── robotwin50_clean/                3.1 pi0.5 data (processed clean-50)
+│   └── <task>/demo_clean/{data,instructions}/
+├── robotwin50/                      3.2 LiLa data
 │   └── <task>/demo_{clean,randomized}/{data,instructions}/
-├── robotwin50_mix200/               3.2 symlink view (LiLa)
+├── robotwin50_mix200/               3.3 symlink view (LiLa)
 └── robotwin50_mix200_assets/
     ├── stat-robotwin50-mix200.json  LiLa normalization stats
     └── taskcond/<task>/task_cond.npy
@@ -474,7 +502,7 @@ and crashed when the session closed. The evaluation scripts already `unset DISPL
 **Evaluation reports `server died`**: see `<OUT_DIR>/logs/server_<i>.log`. A common cause is a config/checkpoint
 mismatch, e.g. loading a checkpoint from the other mode or a historical training recipe.
 
-**LiLa training reports `Missing: .../taskcond/meta.json`**: section 3.2 has not been run yet.
+**LiLa training reports `Missing: .../taskcond/meta.json`**: section 3.3 has not been run yet.
 
 ---
 

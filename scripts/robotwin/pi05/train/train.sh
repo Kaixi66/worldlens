@@ -15,6 +15,8 @@ DATA="${WORLDLENS_DATA:-${ROOT}/data}"
 CKPT="${WORLDLENS_CKPT:-${ROOT}/checkpoints}"
 RUNS="${WORLDLENS_RUNS:-${ROOT}/runs}"
 PY="${PI05_PYTHON:-${ROOT}/pi05/.venv/bin/python}"
+# Processed RoboTwin 2.0 clean-50 set (README 3.1): hf://datasets/AAyano/RoboTwin2.0-aloha-agilex-clean50-processed
+PI05_DATA_DIR="${PI05_DATA_DIR:-${DATA}/robotwin50_clean}"
 export DINO_MODEL="${DINO_MODEL:-${CKPT}/dinov3-vitl16-pretrain-lvd1689m}"
 export OPENPI_DATA_HOME="${OPENPI_DATA_HOME:-${CKPT}/openpi}"
 export PI05_BASE_PARAMS="${PI05_BASE_PARAMS:-gs://openpi-assets/checkpoints/pi05_base/params}"
@@ -37,7 +39,7 @@ case "${MODE}" in
   *) echo "MODE must be worldlens or baseline" >&2; exit 2 ;;
 esac
 
-args=(--config "${CONFIG}" --exp-name "${EXP_NAME}" --data-dir "${DATA}/robotwin50" --task-set 50 --data-mode clean
+args=(--config "${CONFIG}" --exp-name "${EXP_NAME}" --data-dir "${PI05_DATA_DIR}" --task-set 50 --data-mode clean
       --num-workers "${NUM_WORKERS:-12}" --fsdp-devices "${FSDP_DEVICES}")
 [[ "${RESUME:-false}" == true ]] && args+=(--resume)
 [[ "${SMOKE:-false}" == true ]] && args+=(--max-steps-this-run 20 --log-interval 1 --overwrite --no-keep-eval-params --save-interval 1000000)
@@ -45,7 +47,7 @@ CMD=("${PY}" scripts/train_worldlens_jax.py "${args[@]}" "${extra[@]}")
 printf '%q ' "${CMD[@]}"; echo
 ${DRY_RUN} && exit 0
 
-for p in "${PY}" "${DATA}/robotwin50" "${ROOT}/pi05/assets/robotwin/robotwin50_clean/norm_stats.json"; do
+for p in "${PY}" "${PI05_DATA_DIR}" "${ROOT}/pi05/assets/robotwin/robotwin50_clean/norm_stats.json"; do
   [[ -e "$p" ]] || { echo "Missing: $p (see README)" >&2; exit 1; }
 done
 [[ "${MODE}" == baseline || -f "${DINO_MODEL}/config.json" ]] || { echo "Missing: ${DINO_MODEL} (see README)" >&2; exit 1; }
