@@ -27,7 +27,7 @@ V7.12 完全一致。
 - 尺度：每个 batch 一个 L，{1, 2, 4, 8, 16} 打乱后循环（`batch_uniform`）。
 - anchor 按任务 → episode 均衡的概率抽取（复用 LiLa 的 `_worldlens_episode_probabilities_by_scale`）。
 - λ 在前 5% 的优化步数里从 0 线性升到 λ。
-- 数据：与 LiLa 同一套 outlier 删除和去静止片段处理。
+- 数据：与 LiLa 同一套去静止片段处理；outlier 在官方 HF 数据上按同一规则（机械臂关节超出 ±π）重新计算，得到 2438 条 demo_clean（见 README 3.1，HF `AAyano/RoboTwin2.0-aloha-agilex-clean50-processed`）。
 
 ## 3. 为了 JAX / pi0.5 做的改动
 
