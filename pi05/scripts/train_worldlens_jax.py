@@ -22,6 +22,7 @@ import os
 import pathlib
 import platform
 import shutil
+import tempfile
 import sys
 import time
 
@@ -182,6 +183,22 @@ def worldlens_train_step(config, dino_cfg, rng, state: training_utils.TrainState
     return new_state, info
 
 
+def export_inference_checkpoint(checkpoint_dir: pathlib.Path, step: int) -> None:
+    source = checkpoint_dir / str(step)
+    destination = checkpoint_dir / "eval" / str(step)
+    if destination.exists() or not (source / "_CHECKPOINT_METADATA").is_file():
+        return
+
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=destination.parent) as temporary:
+        staging = pathlib.Path(temporary) / "export"
+        staging.mkdir()
+        for item in ("params", "assets"):
+            shutil.copytree(source / item, staging / item, copy_function=os.link)
+        staging.rename(destination)
+    logging.info(f"kept inference weights: {destination}")
+
+
 def main(args: Args):
     official.init_logging()
     logging.info(f"Running on: {platform.node()} devices={jax.devices()}")
@@ -238,6 +255,10 @@ def main(args: Args):
 
     ckpt_mgr, resuming = _checkpoints.initialize_checkpoint_dir(
         cfg.checkpoint_dir, keep_period=cfg.keep_period, overwrite=cfg.overwrite, resume=cfg.resume)
+    inference_steps = {10_000, cfg.num_train_steps - 1} if args.keep_eval_params else set()
+    if resuming:
+        for step in sorted(inference_steps.intersection(ckpt_mgr.all_steps())):
+            export_inference_checkpoint(cfg.checkpoint_dir, step)
     official.init_wandb(cfg, resuming=resuming, enabled=cfg.wandb_enabled)
     start_hint = ckpt_mgr.latest_step() if resuming else 0
     run_args_path.write_text(json.dumps(
@@ -328,15 +349,12 @@ def main(args: Args):
                 f.write(json.dumps({"step": step, "sec_per_step": dt, **{k: float(v) for k, v in reduced.items()}}) + "\n")
             infos, t0 = [], time.time()
         batch = to_device(next(batches))
-        if (step % cfg.save_interval == 0 and step > start_step) or step == cfg.num_train_steps - 1:
+        should_export = step in inference_steps
+        if (step % cfg.save_interval == 0 and step > start_step) or should_export or step == cfg.num_train_steps - 1:
             _checkpoints.save_state(ckpt_mgr, train_state, _LoaderInfo(data_config), step)
-            if args.keep_eval_params:
+            if should_export:
                 ckpt_mgr.wait_until_finished()
-                src, dst = cfg.checkpoint_dir / str(step), cfg.checkpoint_dir / "eval" / str(step)
-                shutil.rmtree(dst, ignore_errors=True)
-                for item in ("params", "assets"):
-                    shutil.copytree(src / item, dst / item)
-                logging.info(f"kept inference weights: {dst}")
+                export_inference_checkpoint(cfg.checkpoint_dir, step)
 
     logging.info("Waiting for checkpoint manager to finish")
     ckpt_mgr.wait_until_finished()

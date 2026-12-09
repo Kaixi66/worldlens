@@ -348,8 +348,8 @@ MODE=worldlens VERSION=v720 bash scripts/robotwin/lila/train/train.sh           
   - `train_log.jsonl`: one row every 100 steps (loss, grad_norm, sec_per_step; WorldLens runs also log
     worldlens_loss, worldlens_candidate_acc, …). Follow it with
     `tail -f $WORLDLENS_RUNS/pi05/pi05_robotwin50_worldlens/worldlens_v1_bs64_20k/train_log.jsonl`;
-  - `<step>/`: latest full training state for resuming (only the latest is kept);
-  - `eval/<step>/`: inference weights of every save (10k and the final step, indexed as 19999), used by evaluation;
+  - `<step>/`: full training state saved every 500 steps and at the end. A completed save replaces the previous one;
+  - `eval/<step>/`: inference weights and normalization stats kept at 10k and at the final step (index 19999 for a 20k run);
   - run logs: `$WORLDLENS_RUNS/pi05/logs/`.
 - **Resuming**: set `RESUME=true` and use the original experiment name and recipe. For a previous batch 32,
   30k run, set `EXP_NAME` to that run's name and pass `--batch-size 32 --num-train-steps 30000`.
@@ -452,7 +452,7 @@ task → episode anchor balancing, encoded world signatures reused as cross-epis
 | Optimization | AdamW (β1 0.9, β2 0.95, wd 1e-10, grad clip 1.0), cosine lr: 1k warmup, peak 2.5e-5, decay to 2.5e-6 (decay_steps 30k) |
 | EMA | 0.99 |
 | Data | 50 tasks × 50 demo_clean episodes (no randomized data); state = joint angles q[t], actions = q[t+1..t+50] (delta joint actions); three cameras; prompt = episode instruction; `adapt_to_pi=False`; quantile normalization |
-| Checkpoints | every 10k steps and the last step |
+| Checkpoints | latest full state every 500 steps and at the end. Inference exports at 10k and at the end |
 | Parallelism | FSDP group 2 by default (1 for single-GPU launcher); override `FSDP_DEVICES` for hardware |
 
 Only the two Full SFT configs above are supported for RoboTwin pi0.5.
