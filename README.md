@@ -1,5 +1,7 @@
 # WorldLens
 
+**Vast.ai training image:** [`ghcr.io/kaixi66/worldlens:pi05-cu128`](https://github.com/Kaixi66/worldlens/pkgs/container/worldlens)
+
 WorldLens is a training-only auxiliary loss for vision-language-action (VLA) policies. It aligns the policy's action
 representation (the action-expert hidden states) with **multi-scale world evolution**: frozen DINOv3 features are
 compressed by a Q-Former into a latent state trajectory, both paths are encoded with log-signatures, and the two
